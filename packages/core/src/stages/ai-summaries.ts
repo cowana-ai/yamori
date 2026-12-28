@@ -10,6 +10,7 @@ import path from 'node:path';
 import { repoId } from '../history/capture.ts';
 import { homeDir } from '../paths.ts';
 import type { CardPiece } from './ai-cards.ts';
+import { FRIENDLY } from './friendly.ts';
 
 export type SummaryPoint = { text: string; lines: { piece: number; from: number; to: number }[] };
 type Ask = (prompt: string, schema: object) => Promise<string>;
@@ -56,12 +57,14 @@ export function summaryTask(card: Card): { prompt: string; schema: typeof SUMMAR
   const answer = card.output === 'image' ? 'a picture' : card.json ? 'JSON' : 'text';
   const prompt = `You read what one AI call in a program is told: its instructions, piece by piece, in the order they are sent. Slots filled in when it is sent are shown as ⟨name⟩.
 
-Write 3 to 6 short points, in plain words, that tell a person what the model is asked to do and the rules it is given: what it gets, what it must do, what it must never do, and what it must answer with. Say what the instructions say, not whether they are good. One sentence each, under 30 words, no markdown.
+${FRIENDLY}
+
+Write 3 to 6 short points that tell a person what the model is asked to do and the rules it is given: what it gets, what it must do, what it must never do, and what it must answer with. Say what the instructions say, not whether they are good. One sentence each, under 30 words, no markdown.
 Each point gives the numbers of the lines it comes from (lines), at most 8.
 
 Reply with JSON only: {"points": [{"text": "...", "lines": [3, 4]}]}
 
-The call: ${card.symbol}${card.does ? ` (${card.does})` : ''}. Model: ${card.models.map(model => model.value).join(', ') || 'chosen at run time'}. It answers with ${answer}.
+The call: ${card.symbol}${card.does ? ` (${card.does})` : ''}. Model: ${card.models.map(model => model.value).join(', ') || 'depends on the setup'}. It answers with ${answer}.
 
 ${blocks.join('\n\n')}`;
   return { prompt, schema: SUMMARY_SCHEMA, numbering };

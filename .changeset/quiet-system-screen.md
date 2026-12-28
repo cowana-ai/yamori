@@ -1,0 +1,6 @@
+---
+"yamori": minor
+"yamori-vscode": minor
+---
+
+A quiet first look at the system. Each part of the map says its name and, in one casual line, what it does; no counts, labels or badges. Press a job on the line above the map to see what it changes: every part it changes lights up. When it is one part, Yamori's gecko sits on it and says what is changing. When it is several, each has a small gecko and its own change in one line. Press a lit part for its story: Before and After, which read alone make sense, and How it runs, which says the same change. Something added says that the old thing still happens and that the new thing was added; what was before is never made up. When git cannot join two jobs the gecko says so before anything is pressed: both jobs by name, that they changed the same lines, and what is known of the result. The parts of the clash are marked, and Send to agent is right there, in a short window too, with no fold to open. Everything else is folded and a press away: more about the change, the clash and what happens next, and what to look at before it is joined, with the landing order behind it. A part that was moved to another file since a job started is still found. The lines and stories are written by your AI CLI's quick model, in a trusted folder only, and never name a file.

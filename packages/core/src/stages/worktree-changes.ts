@@ -17,8 +17,9 @@ import { catFile } from '../timeline/git.ts';
 import { type BehaviourChange, type BehaviourInput, behaviourOf } from './behaviour.ts';
 import { changeLines, codey, parse, withTimeout } from './behaviour-words.ts';
 import { type StepDef, stepSays } from './step-says.ts';
+import { pause } from './turns.ts';
 
-export const CHANGES_LIMITS = { files: 60, bytes: 400_000, asked: 40, most: 180, words: 16, least: 3 };
+export const CHANGES_LIMITS = { files: 90, bytes: 400_000, asked: 40, most: 180, words: 16, least: 3 };
 // inner: it only supports another change; a person would not notice it.
 export type ChangeWords = { was?: string; now?: string; same?: true; inner?: true };
 // says: what its author wrote that the step does; detail: a type, a value or a few lines that are no
@@ -30,6 +31,8 @@ export type ChangesInput = Omit<BehaviourInput, 'commit' | 'files'> & {
   // Whether a file is read as code (has a grammar), and its text as the map reads it.
   isCode: (file: string) => boolean;
   view: (file: string, text: string) => string;
+  // Whether the map has steps in it: of many changed files, those are read first.
+  onMap?: (file: string) => boolean;
 };
 
 // Beside the program: its tests, and scripts that work on it.
@@ -42,7 +45,13 @@ export async function worktreeBehaviour(
   input: ChangesInput,
   worktree: Pick<Worktree, 'path' | 'name'> & Pick<WorktreeChanges, 'mergeBase' | 'files'>,
 ): Promise<StepChange[]> {
-  const changed = worktree.files.filter((file) => file.status !== 'D' && input.isCode(file.path)).slice(0, CHANGES_LIMITS.files);
+  const code = worktree.files.filter((file) => file.status !== 'D' && input.isCode(file.path));
+  const rank = (file: string) => (input.onMap?.(file) ? 0 : BESIDE.test(file) ? 2 : 1);
+  const changed = code
+    .map((file, at) => ({ file, at, rank: rank(file.path) }))
+    .sort((a, b) => a.rank - b.rank || a.at - b.at)
+    .map((one) => one.file)
+    .slice(0, CHANGES_LIMITS.files);
   if (!changed.length) return [];
   const before = worktree.mergeBase
     ? await catFile(
@@ -68,6 +77,7 @@ export async function worktreeBehaviour(
   const found = await behaviourOf({ ...input, commit: `worktree:${worktree.name}`, files, all: true });
   const defs = new Map<string, Map<string, StepDef>>();
   for (const file of new Set(found?.changes.map((change) => change.file))) {
+    await pause();
     const text = files.find((one) => one.file === file)?.after ?? '';
     const list = ((await input.indexer.extract(file, text).catch(() => undefined))?.defs ?? []) as StepDef[];
     // The first of a name, as the change was read (staleness.ts symbolChanges).
@@ -147,10 +157,11 @@ For each change:
 - "was": what the step did before, in one short sentence. null for a new step.
 - "now": what it does after the change, in one short sentence built like "was", so the two read as a pair and the difference is plain at a glance. For a new step, say what it does.
 - If the lines only tidy the code and it behaves the same, "now" is null.
+- When the step still does what it did and now does more, "now" says so with "still" and "also": was "Sends a receipt.", now "Still sends a receipt, and also a copy to the accountant." Never leave the old thing out, or it reads as if it were gone.
 - "noticed": whether someone who uses the program, or an agent that works with it, would notice this change by itself: something they see, get, can choose, are asked for or are refused, or a decision or limit that comes out differently. false when the step only supports another change: it reads, converts, checks, counts, labels, looks up, stores or passes something along for another step, or tells an AI model how to format its answer. When several steps make one and the same change, true only for the one closest to the person. When in doubt, false.
 
 Rules:
-- One thing in each sentence, in at most 10 words: it is one line of a list. Present tense, plain words.
+- One thing in each sentence, in at most 12 words: it is one line of a list. Present tense, plain words.
 - Say what the program does, decides, stops on or tells an AI model. Keep numbers and limits that changed.
 - Never write a function, file, variable or class name, a path, or code. Say what it does instead.
 - No words only a programmer knows (function, parameter, hook, schema, parser, cache, diff, repo, worktree, docstring, JSON): say what it means instead, such as "another copy of the project".
@@ -190,13 +201,13 @@ export function acceptChanges(value: unknown, asked: BehaviourChange[]): Record<
     if (!fine(now)) continue;
     out[change.key] = { ...(was && !change.added && fine(was) ? { was } : {}), now, ...(row.noticed === false ? { inner: true as const } : {}) };
   }
-  if (!Object.keys(out).length) throw new Error('no function, file or variable names, and no code: say what each step does, in at most 10 words');
+  if (!Object.keys(out).length) throw new Error('no function, file or variable names, and no code: say what each step does, in at most 12 words');
   return out;
 }
 
 const sha = (text: string) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 24);
 /** What a step's sentence is kept by: what the model is told of its change (and which questions it was asked). */
-export const stepKey = (change: StepChange) => sha(`2\n${change.key}\n${linesOf(change, 0)}`);
+export const stepKey = (change: StepChange) => sha(`3\n${change.key}\n${linesOf(change, 0)}`);
 /** The same changes, asked for once at a time. */
 export const changesKey = (changes: StepChange[]) => sha(worded(changes).map(stepKey).join('\n'));
 

@@ -8,24 +8,26 @@
 // this is plain file IO: nothing in this module calls a model.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownsSharedNotes, projectName } from '../project/git-folders.ts';
 import { PROJECT_DIR, PROJECT_FILES } from '../shared/constants.ts';
 
 const START = '<!-- yamori:start -->', END = '<!-- yamori:end -->';
 const NOTES_HEADING = '## Your notes';
 const MAX_NOTE = 4000;
 
+// In a vault, one folder for the whole repository: a linked worktree's is its main checkout's.
 function vaultRoot({ vaultPath, root }: any) {
-  const repo = path.basename(root);
-  return vaultPath ? path.join(vaultPath, 'Yamori', safeName(repo)) : path.join(root, PROJECT_DIR, PROJECT_FILES.notes);
+  return vaultPath ? path.join(vaultPath, 'Yamori', safeName(projectName(root))) : path.join(root, PROJECT_DIR, PROJECT_FILES.notes);
 }
 // A notes folder Yamori may write to for this project: its own .yamori/notes, or a
 // Yamori/<project> folder that already exists. Anything else (a path read from a
-// committed file, say) falls back to .yamori/notes.
+// committed file, say) falls back to .yamori/notes; so does the shared folder in a linked
+// worktree, which only the main checkout writes.
 function allowedNotesDir(dir: any, root: any) {
   if (typeof dir !== 'string' || !path.isAbsolute(dir)) return false;
   const local = vaultRoot({ root }), resolved = path.resolve(dir);
   if (resolved === path.resolve(local)) return true;
-  return path.basename(resolved) === safeName(path.basename(root)) && path.basename(path.dirname(resolved)) === 'Yamori' && fs.existsSync(resolved) && fs.statSync(resolved).isDirectory();
+  return ownsSharedNotes(root) && path.basename(resolved) === safeName(projectName(root)) && path.basename(path.dirname(resolved)) === 'Yamori' && fs.existsSync(resolved) && fs.statSync(resolved).isDirectory();
 }
 // File names Obsidian and every OS accept.
 function safeName(text: any) {
@@ -74,12 +76,48 @@ function writeFront(previousRaw: any, owned: any) {
 function freeText(parsed: any) {
   return (parsed.before + '\n' + parsed.after).replace(new RegExp('^\\s*' + NOTES_HEADING + '\\s*$', 'm'), '').trim();
 }
+// --- the day's log (Changes/YYYY-MM-DD.md) ---
+// Entries are only ever added, between Yamori's markers. A log written before it had markers is
+// told by its form: the heading, `- 14:02 · …` and the Why/Files lines under it are Yamori's.
+const isLog = (parsed: any) => parsed.front.type === 'changes';
+const LOG_HEADING = /^# What changed on \d{4}-\d\d-\d\d\s*$/, LOG_ENTRY = /^- \d\d:\d\d · /, LOG_DETAIL = /^ {2}- (?:Why|Files): /;
+// Its entries, and the lines among them that are not Yamori's.
+function logParts(parsed: any): { entries: string[]; stray: string } {
+  const entries: string[] = [], stray: string[] = [];
+  let inEntry = false;
+  for (const line of (parsed.managed ?? parsed.body).split(/\r?\n/)) {
+    if (LOG_ENTRY.test(line)) { entries.push(line); inEntry = true; }
+    else if (inEntry && LOG_DETAIL.test(line)) entries[entries.length - 1] += '\n' + line;
+    else { inEntry = false; if (!LOG_HEADING.test(line)) stray.push(line); }
+  }
+  return { entries, stray: stray.join('\n').trim() };
+}
+// The log with these entries; every word a person wrote in it stays, under Yamori's section.
+function logNote(existing: any, day: string, entries: string[], words = '') {
+  const parsed = existing === undefined ? undefined : parseNote(existing), own = [parsed ? logParts(parsed).stray : '', words].filter(Boolean).join('\n\n');
+  const under = parsed?.managed === undefined ? '\n' : parsed.after, after = own ? under.replace(/\s*$/, '\n\n') + own + '\n' : under;
+  return writeFront(parsed?.rawFront, { type: 'changes', date: day }) + (parsed?.before || '') + START + '\n# What changed on ' + day + '\n\n' + entries.join('\n') + '\n' + END + after;
+}
+// Two copies of one day's log as one: the entries of both by time, none twice, and what a person
+// wrote in either. Undefined when they are not both logs of the same day.
+function mergeLogs(there: string, from: string): string | undefined {
+  const into = parseNote(there), other = parseNote(from), day: any = into.front.date;
+  if (!isLog(into) || !isLog(other) || !day || other.front.date !== day) return undefined;
+  const time = (entry: string) => entry.slice(2, 7), words = personText(other);
+  const entries = [...new Set([...logParts(into).entries, ...logParts(other).entries])].sort((a, b) => time(a) < time(b) ? -1 : time(a) > time(b) ? 1 : 0);
+  return logNote(there, day, entries, personText(into).includes(words) ? '' : words);
+}
+// What a person wrote in a note of any kind.
+function personText(parsed: any): string {
+  if (!isLog(parsed)) return freeText(parsed);
+  return [parsed.managed === undefined ? '' : freeText(parsed), logParts(parsed).stray].filter(Boolean).join('\n\n');
+}
 // What a person can change in a note: the name in its front matter and its free text.
 // Yamori's own writes (the managed section, `updated:`, other keys it owns) leave it as it was.
 function editable(text: any) {
   if (text === undefined) return undefined;
   const parsed = parseNote(text);
-  return JSON.stringify([typeof parsed.front.name === 'string' ? parsed.front.name.trim() : '', freeText(parsed)]);
+  return JSON.stringify([typeof parsed.front.name === 'string' ? parsed.front.name.trim() : '', personText(parsed)]);
 }
 // Replace only the managed section; keep the free section byte for byte.
 function mergeNote(existing: any, { front, managed, defaultFree = '\n\n' + NOTES_HEADING + '\n\n' }: any) {
@@ -176,7 +214,7 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     this.seen = new Map();
     this.dir = vaultRoot({ vaultPath, root });
     this.obsidian = !!vaultPath;
-    this.repo = path.basename(root);
+    this.repo = projectName(root);
   }
   systemFile() { return path.join(this.dir, 'System.md'); }
   // Notes are found by their front matter, so renamed files and folders still match.
@@ -439,26 +477,24 @@ class Vault { declare root: any; declare vaultPath: any; declare dir: any; decla
     db.noteAdded?.(null, null);
     return written;
   }
+  // Adds one entry to the day's log.
+  log(at: Date, entry: string) {
+    const day = at.toISOString().slice(0, 10), file = path.join(this.dir, 'Changes', day + '.md'), before = readFile(file);
+    this.put(file, logNote(before, day, [...(before === undefined ? [] : logParts(parseNote(before)).entries), entry]));
+    return file;
+  }
   // What you asked for, in the day's log.
   appendRequest(db: any, request: any, { at = new Date() }: any = {}) {
-    const day = at.toISOString().slice(0, 10), file = path.join(this.dir, 'Changes', day + '.md');
-    let text = readFile(file) ?? '---\ntype: changes\ndate: ' + day + '\n---\n# What changed on ' + day + '\n\n';
     const where = (request.targets || []).map((target: any) => target.file ? target.file : this.partName(db, target.part) + (target.stage ? ' › ' + (db.stage(target.part, target.stage)?.name || target.stage) : '')).join(', ');
-    text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · You asked: “' + String(request.intent).replace(/\n+/g, ' ') + '”' + (where ? ' in ' + where : '') + '. **' + request.outcome[0].toUpperCase() + request.outcome.slice(1) + '.**' + (request.files?.length ? '\n  - Files: ' + request.files.join(', ') : '') + '\n';
-    this.put(file, text);
-    return file;
+    return this.log(at, '- ' + at.toISOString().slice(11, 16) + ' · You asked: “' + String(request.intent).replace(/\n+/g, ' ') + '”' + (where ? ' in ' + where : '') + '. **' + request.outcome[0].toUpperCase() + request.outcome.slice(1) + '.**' + (request.files?.length ? '\n  - Files: ' + request.files.join(', ') : ''));
   }
   // The change log in plain words: what changed, where, the decision and why.
   // recorded: a change the map settled as it read it (there is no review queue): no decision word.
   appendChange(db: any, change: any, { at = new Date(), recorded = false }: any = {}) {
     const stage = db.stage(change.workflow_id, change.stage_id) || { id: change.stage_id, name: change.stage_id };
-    const day = at.toISOString().slice(0, 10), file = path.join(this.dir, 'Changes', day + '.md');
-    let text = readFile(file) ?? '---\ntype: changes\ndate: ' + day + '\n---\n# What changed on ' + day + '\n\n';
     const where = this.partName(db, change.workflow_id) + ' › ' + linkTo(this.dir, this.stageNotePath(db, change.workflow_id, stage), stage.name);
-    text = (text.endsWith('\n\n') ? text : text.replace(/\s*$/, '\n')) + '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + change.summary + (recorded ? '' : ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : change.status) + '.**') +
-      (change.why ? '\n  - Why: ' + change.why.replace(/\n+/g, ' ') : '') + '\n';
-    this.put(file, text);
-    return file;
+    return this.log(at, '- ' + at.toISOString().slice(11, 16) + ' · ' + where + ': ' + String(change.summary).replace(/\n+/g, ' ') + (recorded ? '' : ' **' + (change.status === 'approved' ? 'Approved' : change.status === 'rejected' ? 'Rejected' : change.status) + '.**') +
+      (change.why ? '\n  - Why: ' + change.why.replace(/\n+/g, ' ') : ''));
   }
 }
 function removeEmpty(dir: any) {
@@ -467,4 +503,4 @@ function removeEmpty(dir: any) {
   try { if (!fs.readdirSync(dir).length) fs.rmdirSync(dir); } catch { /* Not empty. */ }
 }
 
-export { allowedNotesDir, Vault, vaultRoot, parseNote, mergeNote, freeText, safeName, START, END, codeLinks };
+export { allowedNotesDir, Vault, vaultRoot, parseNote, mergeLogs, mergeNote, freeText, personText, safeName, START, END, codeLinks };

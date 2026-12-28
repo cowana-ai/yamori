@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SKIPPED, worktreePorcelain, worktreeRoots } from '../stages/branch.ts';
 import { dbPath } from '../stages/db.ts';
+import { type GitFolders, gitFolders, mainCheckout } from './git-folders.ts';
 
 
 // A worktree counts as active when it changes something and saw work in the last days.
@@ -77,53 +78,8 @@ function below(folder: string, file: string, home?: string): string | undefined 
   return key(full).startsWith(`${key(top)}/`) ? full.slice(top.length + 1) : undefined;
 }
 
-// --- the git folders, read as files ------------------------------------------------------------
-export interface GitFolders {
-  // The checkout `root` is in, its git folder, and the one every worktree shares.
-  top: string;
-  gitDir: string;
-  common: string;
-  linked: boolean;
-}
-
-/** Where the checkout around `root` keeps its git data; undefined outside a git checkout. */
-export function gitFolders(root: string): GitFolders | undefined {
-  let top = path.resolve(root);
-  for (;;) {
-    const dotGit = path.join(top, '.git');
-    try {
-      if (fs.statSync(dotGit).isDirectory()) return { top, gitDir: dotGit, common: dotGit, linked: false };
-      const named = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8'))?.[1]?.trim();
-      if (!named) return undefined;
-      const gitDir = path.resolve(top, named);
-      let common = gitDir;
-      try {
-        common = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim());
-      } catch {
-        /* A submodule: a git folder of its own, not a linked worktree. */
-      }
-      return { top, gitDir, common, linked: common !== gitDir };
-    } catch {
-      const up = path.dirname(top);
-      if (up === top) return undefined;
-      top = up;
-    }
-  }
-}
-
-/** The main checkout's folder that matches `root` (a subfolder stays that subfolder); `root`
- * itself when it is not in a linked worktree, or the repository is bare. */
-export function mainCheckout(root: string): string {
-  const folders = gitFolders(root);
-  if (!folders?.linked || path.basename(folders.common) !== '.git') return path.resolve(root);
-  let inside = '';
-  try {
-    inside = path.relative(fs.realpathSync(folders.top), fs.realpathSync(root));
-  } catch {
-    inside = path.relative(folders.top, path.resolve(root));
-  }
-  return path.join(path.dirname(folders.common), inside);
-}
+// Where git keeps a checkout's data, and the main checkout of a linked worktree.
+export { type GitFolders, gitFolders, mainCheckout };
 
 /** The folder whose .yamori/yamori.db (the map, and the agent sessions beside it) answers for
  * `root`: a linked worktree reads the main checkout's, when that has one. */
@@ -526,6 +482,17 @@ export async function worktreeNamed(root: string, name: string): Promise<(Worktr
   if (!item) return undefined;
   const changes = await worktreeChanges(item, basesOf(root, item, list.find((one) => one.main), await defaultBase(root)));
   return { ...item, ...changes };
+}
+
+/** These worktrees by name, each with what it changes. */
+export async function worktreesNamed(root: string, wanted: string[]): Promise<(Worktree & WorktreeChanges)[]> {
+  const list = await listWorktrees(root);
+  const main = list.find((one) => one.main);
+  const fallback = await defaultBase(root);
+  return each(
+    wanted.flatMap((name) => list.find((one) => one.name === name) ?? []),
+    async (item) => ({ ...item, ...(await worktreeChanges(item, basesOf(root, item, main, fallback))) }),
+  );
 }
 
 export async function worktreeReport(

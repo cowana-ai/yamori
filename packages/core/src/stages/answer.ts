@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { repoId } from '../history/capture.ts';
 import { homeDir } from '../paths.ts';
+import { FRIENDLY } from './friendly.ts';
 
 export type Answer = {
   // What it is, from the code: its name (reading list), and the function's or the prompt's own words.
@@ -103,10 +104,13 @@ export function answerName(symbol: string, usedAs: string[] = []): string | unde
   if (most) return wordsOf(most).join(' ');
   const words = wordsOf(symbol);
   let at = 0;
+  // lineageOf → lineage: what is left hanging ("of", "for") is not a part of the name.
+  const all = words.length;
+  while (words.length > 1 && /^(of|for|from|to|in|by|with|on|at|as|and)$/.test(words.at(-1) as string)) words.pop();
   while (at < words.length - 1 && VERBS.has(words[at] as string)) at++;
   const verb = words[0] || '';
   const rest = words.slice(at).filter(word => !/^(async|sync|tool|fn|impl|handler|v\d+)$/.test(word)).join(' ');
-  if (!rest || rest === verb) return NOUN[verb];
+  if (!rest || rest === verb) return NOUN[verb] || (words.length < all && !VERBS.has(verb) ? verb : undefined);
   return VERDICT.has(verb) && at > 0 ? `verdict on the ${rest}` : rest;
 }
 
@@ -146,9 +150,11 @@ export function meaningTask(input: MeaningInput): { prompt: string; schema: type
   ].filter(Boolean).join('\n');
   const prompt = `You read one AI call in a program: its code facts and the start of its instructions. You never see an answer it gave.
 
+${FRIENDLY}
+
 Say what it sends back, for a person new to this program:
-- what: the thing it sends back, named the way the code names it, 2 to 5 words, with "a" or "the" (for example "a reading list").
-- meaning: one or two plain sentences, under 45 words, on what that thing is and what it is for in this program. Only what the code and instructions say; no opinion, no markdown.
+- what: the thing it sends back, in 2 to 6 everyday words (the code's own name for it only when that is an everyday word), with "a" or "the" (for example "a reading list").
+- meaning: one or two short sentences, under 45 words, on what that thing is and what it is for in this program. Only what the code and instructions say; no opinion, no markdown.
 
 Reply with JSON only: {"what": "...", "meaning": "..."}
 

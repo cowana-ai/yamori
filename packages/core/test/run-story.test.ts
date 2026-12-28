@@ -69,7 +69,7 @@ test('the task: every step in run order with its part and stage, what it hands t
     /\[4\] runs after it · Reports › Write: Polishes the summary; takes the call's answer as its summary; asks an AI model too/,
   );
   assert.match(prompt, /It is also started by the tool "make_report"\./);
-  assert.match(prompt, /never write function, variable or file names/);
+  assert.match(prompt, /Never write function, variable or file names/);
 });
 
 test('the answer: sentences that point at steps of the run, names read as words, at least two', () => {

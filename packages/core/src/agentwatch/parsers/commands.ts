@@ -181,3 +181,14 @@ export function parseTestOutput(output: string): TestCounts {
     /^=+ .*\bfailed\b.* in [\d.]+s/m.test(text);
   return counts;
 }
+
+const counted = new WeakMap<object, { output: string; counts: Readonly<TestCounts> }>();
+/** What a run's output counts. Read once per run: a long session asks this of every run for every report. */
+export function countsOf(run: { outputTail?: string }): Readonly<TestCounts> {
+  const output = run.outputTail ?? '';
+  const known = counted.get(run);
+  if (known?.output === output) return known.counts;
+  const counts = parseTestOutput(output);
+  counted.set(run, { output, counts });
+  return counts;
+}

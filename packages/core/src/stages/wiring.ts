@@ -33,8 +33,9 @@ import { POOL_FROM } from './facts-pool.ts';
 import { folderResolver, type Resolved } from './folders.ts';
 import { type Lineage, type LineageMemo, lineages, toldFiles } from './lineage.ts';
 import { computeLogic, type FnCall, type FnLogic, fileLogic } from './logic.ts';
+import { pause } from './turns.ts';
 
-export const WIRING_VERSION = 23;
+export const WIRING_VERSION = 25;
 // An AI call's id, as the AI index names it (ai-index.ts aiId).
 const aiId = (site: Site) => crypto.createHash('sha1').update(`${site.file}:${site.line}:${site.symbol ?? ''}`).digest('hex').slice(0, 12);
 const posix = path.posix;
@@ -1020,6 +1021,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   if (input.pool) {
     const missing: { file: string; text: string }[] = [];
     for (const file of codeFiles) {
+      await pause();
       const text = await read(file);
       if (text && !memoFor(file, text).facts) missing.push({ file, text });
     }
@@ -1036,6 +1038,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     }
   }
   for (const file of codeFiles) {
+    await pause();
     const text = await read(file);
     if (!text) continue;
     const grammar = grammarOf(file) as string;
@@ -1596,6 +1599,9 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     if (body === undefined) bodies.set(key, (body = linesIn(file).slice((def.start ?? def.line) - 1, def.end ?? def.line).join('\n')));
     return body;
   };
+  // What runs: a comment that shows a call ("such as llm.ainvoke(prompt)") asks nothing. Whole lines only,
+  // kept as empty ones, so a line stays the line it was.
+  const runs = (text: string) => text.replace(/^[ \t]*(?:\/\/|\/\*|\*(?=[\s/]|$)|#(?=[\s!]|$)).*$/gm, '');
   // Model helpers: functions of those files that send the request themselves (fetch, an HTTP
   // client, an SDK call), or call one that does; listing models or prices is not asking one.
   const NOT_ASKING = /^(list|get|fetch|load|refresh)?_?models?$|list_?models|default_?model|price|cost|usage|health|ping|key|header|token|url|retry|backoff|sleep|log/i;
@@ -1613,7 +1619,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
   for (const file of gatewayFiles) {
     // Every function of the file, arrow functions kept in constants included (const post = () => …).
     const defs = (graph.files[file]?.defs || []).filter(def => def.end && def.start && (/function|method/.test(def.kind) || (def.kind === 'constant' && /=>|\bfunction\b|\blambda\b/.test(bodyOf(file, def).split('\n')[0] || ''))));
-    const sending = new Set(defs.filter(def => NETWORK.test(bodyOf(file, def)) || AI_METHODS.test(bodyOf(file, def))).map(def => def.name));
+    const sending = new Set(defs.filter(def => NETWORK.test(bodyOf(file, def)) || AI_METHODS.test(runs(bodyOf(file, def)))).map(def => def.name));
     for (let grew = true; grew; ) {
       grew = false;
       for (const def of defs) if (!sending.has(def.name) && [...sending].some(name => new RegExp(`(^|[^\\w$])${name}\\s*\\(`).test(bodyOf(file, def)))) { sending.add(def.name); grew = true; }
@@ -1934,10 +1940,10 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
     for (const def of defs) {
       if (helpers.get(file)?.has(def.name)) continue;
       const body = bodyOf(file, def);
-      const sdk = AI_METHODS.test(body);
+      const running = runs(body), sdk = AI_METHODS.test(running);
       // A helper called by name, or as a method (llm.complete(…), self.client.generate_image(…)),
       // or handed to another call to run (pool.submit(complete, …)).
-      const calls = [...new Set(reachable.filter(name => name !== def.name && usesName(body, name)))];
+      const calls = [...new Set(reachable.filter(name => name !== def.name && usesName(running, name)))];
       if (!sdk && !calls.length) continue;
       const output: 'text' | 'image' = calls.some(name => IMAGE_MODEL.test(name)) || /\.images\./.test(body) ? 'image' : 'text';
       // Settings read here or in a helper of this file it calls (staticModelOpts()); when none,
@@ -2071,7 +2077,7 @@ export async function computeWiring(input: WiringInput): Promise<Wiring> {
       // Prompt files (not the code file the call is in): what the panel and agents name.
       const prompts = [...new Set(told.pieces.filter(piece => piece.file !== file || piece.role === 'file').map(piece => piece.file))];
       // An answer read as JSON, from the lines of the call on.
-      const lines = body.split('\n');
+      const lines = running.split('\n');
       const handed = (line: string, name: string) => new RegExp(`[(,]\\s*(?:[A-Za-z_$][\\w$]*\\s*=\\s*)?${name.replace(/\$/g, '\\$')}\\s*[,)]`).test(line);
       const callAt = lines.findIndex((line, index) => AI_METHODS.test(line) || calls.some(name => callsName(line, name) || (index > 0 && handed(line, name))));
       const json = callAt >= 0 && JSON_OUT.test(lines.slice(Math.max(0, callAt - 2), callAt + 9).join('\n'));

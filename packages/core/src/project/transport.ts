@@ -3,10 +3,16 @@
 // Only that request is what the person asked; the rest is transport. Read by chat import
 // (sessions.ts) and by the agent-log reader (agentwatch/normalize.ts), which would otherwise
 // show the instructions as what the person asked.
+// How what Yamori tells an agent in Orca starts (stages/clash-desk.ts, stages/send-desk.ts): not a
+// request typed in its chat.
+export const POKE = 'This is Yamori, the map the person is looking at';
+// Some agents' logs put a time and a tag before what they were told.
+const POKED = new RegExp(`^\\s*(?:<timestamp>[^<]*</timestamp>\\s*)?(?:<user_query>\\s*)?${POKE}`);
 export function isTransportPrompt(text: unknown): boolean {
   return (
     typeof text === 'string' &&
-    (text.includes('PROJECT CONVERSATION (history is context') ||
+    (POKED.test(text) ||
+      text.includes('PROJECT CONVERSATION (history is context') ||
       /^(?:The user approved this Yamori plan\.|Answer the current question about this project\.|Continue as the project coding agent\.|Discuss this project using read-only Yamori tools\.|You plan a code change for a person)/.test(
         text.trimStart(),
       ))

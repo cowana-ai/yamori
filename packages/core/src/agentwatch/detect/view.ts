@@ -2,7 +2,7 @@
 // of them (which file is a test, which runs passed). Pure: no fs, no model.
 import crypto from 'node:crypto';
 import project from '../../project/graph.cjs';
-import { parseTestOutput } from '../parsers/commands.ts';
+import { countsOf } from '../parsers/commands.ts';
 import type { Agent, AgentEvent } from '../types.ts';
 
 export interface SessionView {
@@ -57,11 +57,19 @@ export const isConfig = (file: string | undefined) => !!file && CONFIG.test(file
 export function runPassed(run: AgentEvent): boolean | undefined {
   if (run.exit === undefined) return undefined;
   if (run.exit !== 0) return false;
-  const counts = parseTestOutput(run.outputTail ?? '');
+  const counts = countsOf(run);
   return !(counts.failMarker || (counts.failed ?? 0) > 0);
 }
 
 export const before = (view: SessionView, event: AgentEvent) => view.events.slice(0, view.events.indexOf(event));
+/** The last event before this one that is what is looked for. */
+export function lastBefore(view: SessionView, event: AgentEvent, wanted: (event: AgentEvent) => boolean) {
+  for (let at = view.events.indexOf(event) - 1; at >= 0; at--) {
+    const one = view.events[at] as AgentEvent;
+    if (wanted(one)) return one;
+  }
+  return undefined;
+}
 export const after = (view: SessionView, event: AgentEvent) => view.events.slice(view.events.indexOf(event) + 1);
 
 /** A sentence's id: the same kind over the same log lines always gives the same id. */

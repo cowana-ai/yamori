@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { asksYou, atWork } from '../src/agentwatch/at-work.ts';
+import { lastTests } from '../src/agentwatch/last-tests.ts';
 import { AgentStore } from '../src/agentwatch/store.ts';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-at-work-'));
@@ -90,6 +91,54 @@ test('tests failed: once it stopped, when its last test run failed', () => {
     assert.equal(state('red', 'live')?.state, 'working', 'a failing test is part of the work');
     assert.equal(state('green', 'done')?.state, 'done');
     assert.equal(state('none', 'done')?.state, 'done');
+  } finally {
+    store.close();
+  }
+});
+
+test('the last test run on record: what it said and counted, and whether something was changed after it', () => {
+  const store = new AgentStore(dir, path.join(dir, 'proof.db'));
+  try {
+    const add = store.db.prepare(
+      'INSERT INTO agent_events (id, session_id, seq, ts, kind, exit, is_test, payload, log_file, log_line) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    const run = (session: string, ts: number, exit: number | null, outputTail = '') => {
+      const payload = JSON.stringify({
+        kind: 'run',
+        cmd: 'npm test',
+        isTest: true,
+        exit: exit ?? undefined,
+        outputTail,
+      });
+      add.run(`${session}r${ts}`, session, ts, ts, 'run', exit, 1, payload, 'log', ts);
+    };
+    const edit = (session: string, ts: number) =>
+      add.run(`${session}e${ts}`, session, ts, ts, 'edit', null, 0, '{}', 'log', ts);
+    const of = (...sessions: Parameters<typeof lastTests>[1]) => lastTests(store.db as never, sessions);
+    run('green', 10, 1);
+    run('green', 20, 0, 'ℹ tests 12\nℹ pass 12\nℹ fail 0\n');
+    edit('green', 15);
+    assert.deepEqual(of({ id: 'green' }), { state: 'passed', at: 20, passed: 12 });
+    edit('green', 30);
+    assert.deepEqual(of({ id: 'green' }), { state: 'passed', at: 20, passed: 12, stale: true });
+    // One that has not ended says nothing.
+    run('green', 40, null);
+    assert.equal(of({ id: 'green' })?.at, 20);
+    run('red', 25, 1, 'ℹ pass 10\nℹ fail 2\n');
+    assert.deepEqual(of({ id: 'red' }), { state: 'failed', at: 25, passed: 10, failed: 2 });
+    // Of several sessions the latest run counts, and an edit by any of them after it.
+    assert.deepEqual(of({ id: 'green' }, { id: 'red' }), {
+      state: 'failed',
+      at: 25,
+      passed: 10,
+      failed: 2,
+      stale: true,
+    });
+    // Only what a session did in this checkout: the stretches it was here, until it went on elsewhere.
+    assert.equal(of({ id: 'green', spans: [[0, 16]] })?.state, 'failed');
+    assert.equal(of({ id: 'green', until: 5 }), undefined);
+    assert.equal(of({ id: 'nobody' }), undefined, 'none on record is no answer');
+    assert.equal(lastTests(undefined, [{ id: 'green' }]), undefined);
   } finally {
     store.close();
   }

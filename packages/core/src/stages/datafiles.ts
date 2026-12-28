@@ -317,7 +317,8 @@ function fileAccess(text: any, { constants, calls, lang, every }: any = {}) {
 // and a root built from __file__ (REPO_ROOT = Path(__file__).parents[5]), which is
 // the project itself and adds nothing to a path.
 const ROOT = [{ t: 'root', v: '' }];
-function moduleConstants(texts: any) {
+function moduleConstants(texts: any) { return whole(constantPieces(texts)); }
+function* constantPieces(texts: any): Generator<void, Map<any, any>> {
   const found = new Map(), clash = new Set();
   const lines = (text: any) => [
     ...[...String(text || '').matchAll(/^(?:export\s+)?(?:const\s+)?([A-Z][A-Z0-9_]*)\s*(?::[^=\n]+)?=\s*([^\n]+)$/gm)].map(match => [match[1], match[2]]),
@@ -334,6 +335,7 @@ function moduleConstants(texts: any) {
   // a / join, or a file name (not description="The customer the invoices belong to").
   const pathLike = (value: any) => value.some((token: any) => token.v === '/' || token.v === '__file__' || token.t === 'name' && /^[A-Z][A-Z0-9_]+$/.test(token.v) || token.t === 'str' && (/\//.test(token.v) || FORMATS.test(token.v)));
   for (const text of texts) {
+    yield;
     for (const match of lines(text).map(([name, value]) => [, name, value!.replace(/\s+(#|\/\/).*$/, '').trim()])) {
       SOURCE = match[2];
       let value: any = tokens(match[2]);
@@ -381,11 +383,22 @@ function paramsOf(text: any) {
 }
 // skip: functions (file#symbol) never to treat as helpers.
 function fileHelpers(nodes: any, texts: any, constants: any, skip = new Set()) {
+  return whole(helperPieces(nodes, texts, constants, skip));
+}
+// Work that can stop between two pieces (yield): done in one go, or with a pause wherever there is one.
+function whole<T>(pieces: Generator<void, T>): T {
+  for (;;) { const step = pieces.next(); if (step.done) return step.value; }
+}
+async function inPieces<T>(pieces: Generator<void, T>, pause: () => Promise<void>): Promise<T> {
+  for (;;) { const step = pieces.next(); if (step.done) return step.value; await pause(); }
+}
+function* helperPieces(nodes: any, texts: any, constants: any, skip = new Set()): Generator<void, Map<any, any>> {
   const helpers = new Map();
   for (let pass = 0; pass < 2; pass++) {
     for (const node of nodes) {
       if (skip.has(node.file + '#' + node.symbol)) continue;
       const text = texts.get(node.file); if (!text || !node.line) continue;
+      yield;
       const lines = text.split('\n').slice(node.line - 1, node.end || node.line);
       const params = paramsOf(lines.slice(0, 6).join('\n'));
       if (!params.length) continue;
@@ -404,15 +417,26 @@ const vague: any = (pattern: any) => /^\{[^}]+\}$/.test(pattern);
 // steps: the part's steps; tree: its call tree (callgraph.callTree); texts: Map(file → source).
 // Each step's own code is read, plus helpers it reaches without passing another step.
 // Returns [{ id, pattern, format, reads: [step key], writes: [step key], at: [{ file, line }], examples, matches }].
-function partData({ steps, tree, texts, listFiles }: any) {
-  const constants = moduleConstants(texts.values());
+type PartInput = { steps: any; tree: any; texts: any; listFiles?: () => string[] };
+function partData(input: PartInput) { return whole(dataPieces(input)); }
+// The same, letting others in now and then: a big part takes a second or more.
+function partDataInPieces(input: PartInput, pause: () => Promise<void>) { return inPieces(dataPieces(input), pause); }
+function* dataPieces({ steps, tree, texts, listFiles }: PartInput): Generator<void, any> {
+  const constants = yield* constantPieces(texts.values());
   const keys = new Set(steps.map((step: any) => step.file + '#' + step.symbol));
   const byId = new Map((tree?.nodes || []).map((node: any) => [node.id, node]));
   // A step can also be a helper (read_file_safe is both): its callers still get the real path.
-  const calls = fileHelpers(tree?.nodes || [], texts, constants);
+  const calls = yield* helperPieces(tree?.nodes || [], texts, constants);
   // helper: the helper's own name; what it does with a path it is given is counted
   // where it is called, with the real argument.
+  // Many steps reach the same helper: its code is read once.
+  const scanned = new Map<string, any[]>();
   const scan = (file: any, from: any, to: any, helper?: any) => {
+    const key = [file, from, to, helper].join('|'), found = scanned.get(key) ?? readLines(file, from, to, helper);
+    scanned.set(key, found);
+    return found;
+  };
+  const readLines = (file: any, from: any, to: any, helper?: any): any[] => {
     const text = texts.get(file); if (!text || !from) return [];
     const lines = text.split('\n').slice(from - 1, to || from), params = helper && calls.has(helper) ? paramsOf(lines.slice(0, 6).join('\n')) : [];
     return fileAccess(lines.join('\n'), { constants, calls, lang: langOf(file) }).filter((item: any) => !params.includes((/^\{([^}]+)\}/.exec(item.pattern) || [])[1])).map((item: any) => ({ ...item, file, line: from + item.line - 1 }));
@@ -422,13 +446,14 @@ function partData({ steps, tree, texts, listFiles }: any) {
     const key = step.file + '#' + step.symbol;
     const nodes = (tree?.nodes || []).filter((node: any) => node.file + '#' + node.symbol === key);
     const start = nodes.find((node: any) => node.line === step.line_start) || nodes[0];
-    const found = start ? scan(start.file, start.line, start.end) : scan(step.file, step.line_start, step.line_end);
+    yield;
+    const found = [...(start ? scan(start.file, start.line, start.end) : scan(step.file, step.line_start, step.line_end))];
     // Helpers the step calls that are not steps themselves.
     const seen = new Set(start ? [start.id] : []), queue = [...(start?.calls || [])];
     while (queue.length && seen.size < MAX_HELPERS) {
       const node: any = byId.get(queue.shift());
       if (!node || seen.has(node.id) || keys.has(node.file + '#' + node.symbol)) continue;
-      seen.add(node.id); found.push(...scan(node.file, node.line, node.end, node.symbol)); queue.push(...node.calls);
+      seen.add(node.id); yield; found.push(...scan(node.file, node.line, node.end, node.symbol)); queue.push(...node.calls);
     }
     for (const access of found) {
       const item = items.get(access.pattern) || items.set(access.pattern, { pattern: access.pattern, format: access.format, reads: [], writes: [], at: [] }).get(access.pattern);
@@ -585,6 +610,7 @@ export {
   describe,
   bindings,
   partData,
+  partDataInPieces,
   listProjectFiles,
   fileAccess,
   moduleConstants,

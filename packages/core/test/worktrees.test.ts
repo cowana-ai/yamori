@@ -10,6 +10,7 @@ import test from 'node:test';
 import { AgentWatch } from '../src/agentwatch/service.ts';
 import { AgentStore } from '../src/agentwatch/store.ts';
 import { pastSessionsAnswer } from '../src/mcp/past-sessions.ts';
+import { ownsSharedNotes, projectName } from '../src/project/git-folders.ts';
 import {
   cutFrom,
   findWorktree,
@@ -25,6 +26,7 @@ import {
   worktreeReport,
 } from '../src/project/worktrees.ts';
 import { dbPath } from '../src/stages/db.ts';
+import { allowedNotesDir, vaultRoot } from '../src/stages/vault.ts';
 import { PRICE, saveSession, sh, worktreeRepo, write } from './helpers/worktree-repo.ts';
 
 const session = (id: string, cwd: string, lastEventAt = 1): SessionRow => ({
@@ -83,6 +85,51 @@ test('Windows paths: sessions find their worktree whatever the case and slashes,
   assert.equal(findWorktree(list, 'feat/students')?.name, 'students');
   assert.equal(findWorktree(list, 'students')?.name, 'students');
   assert.equal(findWorktree(list, 'nope'), undefined);
+});
+
+test('notes in a vault: every worktree has the one folder of its repository, and only one checkout writes it', () => {
+  const repo = worktreeRepo();
+  try {
+    const vaultPath = path.join(repo.base, 'vault');
+    const shared = path.join(vaultPath, 'Yamori', 'shop');
+    for (const root of [repo.root, repo.cheaper, repo.students])
+      assert.equal(vaultRoot({ vaultPath, root }), shared, root);
+    assert.equal(projectName(path.join(repo.cheaper, 'src')), 'src', 'a project in a subfolder is that subfolder');
+    fs.mkdirSync(shared, { recursive: true });
+    assert.deepEqual(
+      [repo.root, repo.cheaper, repo.students].map((root) => [ownsSharedNotes(root), allowedNotesDir(shared, root)]),
+      [
+        [true, true],
+        [false, false],
+        [false, false],
+      ],
+    );
+    // Without a vault, notes are in the checkout itself.
+    assert.equal(vaultRoot({ root: repo.cheaper }), path.join(repo.cheaper, '.yamori', 'notes'));
+
+    // A bare repository has no main checkout: the worktree on its default branch writes.
+    for (const [bare, name] of [
+      ['store.git', 'store'],
+      ['depot/.bare', 'depot'],
+    ] as const) {
+      const at = path.join(repo.base, bare);
+      sh(repo.base, 'clone', '-q', '--bare', repo.root, at);
+      const main = path.join(repo.base, `${name}-main`);
+      const other = path.join(repo.base, `${name}-other`);
+      sh(at, 'worktree', 'add', '-q', main, 'main');
+      sh(at, 'worktree', 'add', '-q', '-b', 'feat/other', other);
+      assert.deepEqual([main, other].map(projectName), [name, name]);
+      assert.deepEqual([main, other].map(ownsSharedNotes), [true, false]);
+    }
+
+    // Not in git: the folder's own name, as before.
+    const plain = path.join(repo.base, 'plain');
+    fs.mkdirSync(plain);
+    assert.equal(vaultRoot({ vaultPath, root: plain }), path.join(vaultPath, 'Yamori', 'plain'));
+    assert.equal(ownsSharedNotes(plain), true);
+  } finally {
+    repo.done();
+  }
 });
 
 test('a linked worktree: its git folders, the main checkout, and the main map and sessions', () => {

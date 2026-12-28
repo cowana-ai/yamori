@@ -27,12 +27,11 @@ async function binsMap({ reduce = true, openedBefore } = {}) {
   view.receive({ type: 'map/parts', req: 0, rev: 1, parts, links: [], codeLinks: [], shared: [] });
   await sleep(10);
   const job = id => (root.querySelector('.bn-binlist')?.children || []).find(node => node.dataset.bin === 'job:' + id);
-  const chip = (part, stage) => all(job(part) || { children: [] }, 'bn-chip').find(node => node.dataset.stage === stage);
   const bin = key => (root.querySelector('.bn-binlist')?.children || []).find(node => node.dataset.bin === key);
   const click = (action, match = () => true) => root.querySelector('.st-bins').dispatch('click', { target: root.querySelector('.st-bins').querySelectorAll('button').find(node => node.dataset.bins === action && match(node)) });
   // Into a part on the map (its focus): enter is async.
   const enter = async target => { root.querySelector('.st-bins').dispatch('click', { target }); await sleep(20); };
-  return { root, view, posts, job, chip, bin, click, enter, done: () => { delete global.requestAnimationFrame; delete global.matchMedia; } };
+  return { root, view, posts, job, bin, click, enter, done: () => { delete global.requestAnimationFrame; delete global.matchMedia; } };
 }
 
 const DAY = 86_400_000, H = 3_600_000;
@@ -107,7 +106,7 @@ test('the river is always under the map (no History button): day axis, nodes and
     assert.equal(text(ctx.root.querySelector('.bn-tl-card').querySelector('h2')), 'From your agents’ logs');
     assert.equal(text(ctx.root.querySelector('.bn-tl-card').querySelector('.bn-tl-source')), 'Yamori reads your agents’ logs on this computer and checks what they did against your code.');
     assert.equal(text(ctx.root.querySelector('.bn-tl-card').querySelector('.bn-tl-calm')), 'Nothing in them needs you.');
-    assert.equal(text(ctx.root.querySelector('.bn-tl-cap')), 'LEDGERLY · NOW');
+    assert.equal(text(ctx.root.querySelector('.bn-tl-cap')), 'This is the system. Press a part to look inside.');
     assert.equal(ctx.root.querySelector('.bn-tl-banner').hidden, true);
     assert.match(text(river.querySelector('.bn-tl-legend')), /problem found/, 'one marker, one legend');
     // Folded: the spine only; again: the lanes.
@@ -140,7 +139,7 @@ test('a narrow pane: the river is drawn at its own width, shows the days that fi
   } finally { ctx.done(); }
 });
 
-test('the selected commit: its steps glow (the job past three), earlier ones keep an afterglow; the card shows the digest and reuses the actions', async () => {
+test('the selected commit: the part it changed glows, earlier ones keep an afterglow; the card shows the digest and reuses the actions', async () => {
   const ctx = await binsMap();
   try {
     ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
@@ -150,12 +149,8 @@ test('the selected commit: its steps glow (the job past three), earlier ones kee
     assert.match(text(head), /^Sat 5 Dec · /, 'left from now: the latest change');
     head.dispatch('keydown', { key: 'ArrowLeft' });
     assert.match(text(head), /^Fri 4 Dec · /, 'left: the commit before');
-    // Its two steps sit in one stage: that stage's chip on Billing glows.
-    assert.ok(ctx.chip('billing', 'billing-plans').className.includes('bn-tl-lit'));
-    assert.ok(!ctx.job('billing').className.includes('bn-tl-lit'));
-    // Refunds changed the day before: an afterglow, fainter with age.
-    assert.ok(ctx.chip('billing', 'billing-refunds').className.includes('bn-tl-after'));
-    assert.ok(!ctx.chip('emails', 'emails-s')?.className.includes('bn-tl-lit'), 'later commits do not glow');
+    assert.ok(ctx.job('billing').className.includes('bn-tl-lit'));
+    assert.ok(!ctx.job('emails').className.includes('bn-tl-lit'), 'later commits do not glow');
     ctx.view.receive({ type: 'map/timelineDigest', req: 0, ...digest });
     const card = ctx.root.querySelector('.bn-tl-card');
     assert.match(text(card), /^FRI 4 DEC · \d\d:\d\dbbbbbbbClaude Code · session \d\d:\d\d–\d\d:\d\dCustomers can now pay yearly and get 20% off\. Before, every plan was monthly\./);
@@ -170,11 +165,10 @@ test('the selected commit: its steps glow (the job past three), earlier ones kee
     assert.equal(ctx.root.querySelector('.bn-av-versions').hidden, false);
     ctx.root.querySelector('.bn-av-vback').dispatch('click');
     assert.match(text(head), /^Fri 4 Dec · /, 'back: the same place on the timeline');
-    // Five changed steps: the job glows instead.
+    // More of them: still the part.
     head.dispatch('keydown', { key: 'Home' });
     ctx.view.receive({ type: 'map/timelineCards', req: 0, cards: { [sha('e')]: { small: false, steps: ['plans', 'checkout', 'renewals', 'refunds'].map(stage => step('billing', 'billing-' + stage)) } } });
     assert.ok(ctx.job('billing').className.includes('bn-tl-lit'));
-    assert.ok(!ctx.chip('billing', 'billing-plans').className.includes('bn-tl-lit'));
     // A commit with no agent log: its author, the code-only line, no rows.
     ctx.view.receive({ type: 'map/timelineDigest', req: 0, sha: sha('e'), digest: { sha: sha('e'), parent: sha('a'), small: false, sentence: { text: 'Prices at checkout now include tax for UK and EU customers.' }, codeOnly: 'From the code only. No agent log for this commit.', rows: [] } });
     assert.match(text(ctx.root.querySelector('.bn-tl-card')), /BIBen ItoPrices at checkout now include tax for UK and EU customers\.From the code only\. No agent log for this commit\.$/);
@@ -281,7 +275,8 @@ test('in a stage: its changes only, and the arrows stay inside it; Esc on the ma
     ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
     ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
     const card = ctx.root.querySelector('.bn-tl-card');
-    await ctx.enter(ctx.chip('billing', 'billing-refunds'));
+    await ctx.enter(ctx.job('billing'));
+    await ctx.enter(ctx.bin('stage:billing-refunds'));
     assert.equal(text(card.querySelector('.bn-tl-fhead')), 'refundsBack to everything');
     assert.equal(card.querySelectorAll('.bn-tl-rowbtn').length, 1);
     // Up to Billing: every change to it; the arrows stay inside it.
@@ -320,7 +315,7 @@ test('See this session as versions zooms into the versions view; Back returns to
   } finally { ctx.done(); }
 });
 
-test('since you last looked: the line stays at now, the river shades what came since and the caption says when', async () => {
+test('since you last looked: the line stays at now, the river shades what came since and says so there; the words over the map stay the same', async () => {
   const away = at(3, 12, 0);
   const ctx = await binsMap({ openedBefore: away });
   try {
@@ -330,7 +325,7 @@ test('since you last looked: the line stays at now, the river shades what came s
     assert.equal(text(river.querySelector('.bn-tl-tag')), 'Now · Sun 6 Dec · 12:00');
     assert.match(text(river), /since you last looked/);
     assert.equal(all(river, 'bn-tl-awayband').length, 1);
-    assert.equal(text(ctx.root.querySelector('.bn-tl-cap')), 'LEDGERLY · NOW · SINCE YOU LAST LOOKED (THU 3 DEC, 12:00)');
+    assert.equal(text(ctx.root.querySelector('.bn-tl-cap')), 'This is the system. Press a part to look inside.');
     assert.equal(ctx.posts.filter(post => post.type === 'agentView/timelineDigest').length, 0, 'nothing picked at now');
     head.dispatch('keydown', { key: 'ArrowLeft' });
     assert.match(text(head), /^Sat 5 Dec/);
@@ -341,7 +336,7 @@ test('since you last looked: the line stays at now, the river shades what came s
     quiet.view.receive({ type: 'map/timeline', req: 0, ...page() });
     quiet.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
     assert.doesNotMatch(text(quiet.root.querySelector('.bn-tl-river')), /since you last looked/);
-    assert.equal(text(quiet.root.querySelector('.bn-tl-cap')), 'LEDGERLY · NOW');
+    assert.equal(text(quiet.root.querySelector('.bn-tl-cap')), 'This is the system. Press a part to look inside.');
   } finally { quiet.done(); }
 });
 
@@ -555,7 +550,7 @@ test('U1: dragged back, a banner says it is the past and steps a later commit ad
     ctx.view.receive({ type: 'map/timelineCards', req: 0, ...added });
     await sleep(5);
     const binlist = ctx.root.querySelector('.bn-binlist');
-    const snap = () => JSON.stringify((binlist.children || []).map(node => [node.dataset.bin, node.className, node.dataset.tlAdded || '', all(node, 'bn-chip').map(chip => chip.className + '|' + (chip.dataset.tlAdded || ''))]));
+    const snap = () => JSON.stringify((binlist.children || []).map(node => [node.dataset.bin, node.className, node.dataset.tlAdded || '']));
     const now = snap();
     const head = ctx.root.querySelector('.bn-tl-head'), banner = ctx.root.querySelector('.bn-tl-banner');
     assert.equal(banner.hidden, true);
@@ -565,7 +560,6 @@ test('U1: dragged back, a banner says it is the past and steps a later commit ad
     assert.match(text(banner), /^◷ledgerly as it was on Fri 4 Dec, \d\d:\d\d, right after this change\. Nothing here is live\.Back to now$/);
     assert.ok(ctx.job('emails').className.includes('bn-tl-ghost'), 'Emails came later: a ghost');
     assert.equal(ctx.job('emails').dataset.tlAdded, 'added 5 Dec');
-    assert.ok(ctx.chip('emails', 'emails-s').className.includes('bn-tl-ghost'));
     assert.ok(!ctx.job('billing').className.includes('bn-tl-ghost'));
     assert.notEqual(snap(), now);
     assert.equal(ctx.root.querySelector('.bn-tl-nowbtn').hidden, false, 'Now is on the river');
@@ -588,13 +582,13 @@ test('the beams follow the map: panning (or zooming) moves the line from the sel
     ctx.view.receive({ type: 'map/timeline', req: 0, ...page() });
     ctx.view.receive({ type: 'map/timelineCards', req: 0, ...cards() });
     const head = ctx.root.querySelector('.bn-tl-head');
-    // The selected node and the lit chip have a place on screen; the chip moves with the map.
+    // The selected node and the lit part have a place on screen; the part moves with the map.
     // (The fake DOM has no compound selectors: the plot answers the beams' one.)
     let shift = 0;
     const plot = ctx.root.querySelector('.bn-tl-plot'), own = plot.querySelector.bind(plot);
     const node = { getBoundingClientRect: () => ({ left: 400, top: 600, width: 10, height: 10, right: 410, bottom: 610 }) };
     plot.querySelector = selector => selector === '.bn-tl-commit.on .bn-tl-node' ? node : own(selector);
-    const lit = ctx.chip('billing', 'billing-plans');
+    const lit = ctx.job('billing');
     const place = () => { lit.getBoundingClientRect = () => ({ left: 100 + shift, top: 200, width: 60, height: 20, right: 160 + shift, bottom: 220 }); };
     head.dispatch('keydown', { key: 'ArrowLeft' });
     head.dispatch('keydown', { key: 'ArrowLeft' });
@@ -606,8 +600,8 @@ test('the beams follow the map: panning (or zooming) moves the line from the sel
     // Windows): wait for them, a bounded while.
     const settle = async want => { for (let tries = 0; tries < 50 && String(end()) !== want; tries++) await sleep(10); };
     await settle('130,222');
-    assert.deepEqual(end(), [130, 222], 'the beam ends under the lit chip');
-    // A trackpad pan: the map moves, the chip with it, and the beam follows on the next frame.
+    assert.deepEqual(end(), [130, 222], 'the beam ends under the lit part');
+    // A trackpad pan: the map moves, the part with it, and the beam follows on the next frame.
     shift = 240;
     place();
     ctx.root.querySelector('.st-canvas2').dispatch('wheel', { deltaX: -240, deltaY: 0 });
@@ -683,7 +677,7 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     const worktree = (name, sessions, over = {}) => ({ name, forkedAt: name === 'yearly' ? at(4, 9) : at(40, 9), branch: 'feat/' + name, files: [], changed: 1, commits: 1, who: { agent: 'claude', state: 'working' }, uncommitted: 0, stages: [], lastAt: NOW, sessions: sessions.map(([id, agent]) => ({ id, agent })), ...over });
     const say = message => map.view.receive({ type: 'map/worktrees', tag: String(message.worktrees.length), total: 2, overlaps: [], ...message, req: map.posts.filter(post => post.type === 'map/worktrees').at(-1).req });
     const plan = { steps: [{ text: 'Read the plans', status: 'done', at: at(3, 9) }, { text: 'Add the plan', status: 'now' }, ...['Price it', 'Test it', 'Write it up', 'Ship it'].map(text_ => ({ text: text_, status: 'left' }))] };
-    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'] }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }] });
+    say({ worktrees: [worktree('refunds', [['x5', 'codex']], { stages: [{ part: 'seats', stage: 'seats-s' }] }), worktree('yearly', [['c3', 'claude']], { plan })], merges: [{ worktrees: ['refunds', 'yearly'], clean: false, files: ['seats.py'], how: 'lines' }, { worktrees: ['refunds', 'gone'], clean: false, files: ['x'] }] });
     await sleep(5);
     // The line above the map says who is at work: the history folds and the logs wait at their tab.
     const fold = all(map.root, 'bn-tl-fold')[0];
@@ -711,7 +705,7 @@ test('worktrees: a lane each, an agent\'s session in the lane of the worktree it
     assert.match(text(all(map.root, 'bn-tl-plan')[0]), /yearly: 1 of 6 steps done · now: Add the plan/);
     assert.equal(all(map.root, 'bn-tl-plan').length, 1, 'refunds keeps no list');
     // Two that git cannot merge are tied, and the tie stays while one of the two is picked.
-    assert.match(text(all(map.root, 'bn-tl-knot')[0]), /^refunds and yearly: Git cannot merge these two yet$/);
+    assert.match(text(all(map.root, 'bn-tl-knot')[0]), /^refunds and yearly changed the same lines, and git cannot join them by itself$/);
     assert.equal(all(map.root, 'bn-tl-knot')[0].classList.contains('out'), false);
     // The same label again: back to the project as it is now.
     await map.enter(all(map.root, 'bn-tl-wtlabel').find(node => node.dataset.name === 'yearly'));

@@ -36,6 +36,26 @@ const does = (verb: string) =>
   IRREGULAR[verb] ??
   (/(s|x|z|ch|sh)$/.test(verb) ? `${verb}es` : /[^aeiou]y$/.test(verb) ? `${verb.slice(0, -1)}ies` : `${verb}s`);
 const DOES = new Set([...VERBS].map((verb) => does(verb).split(' ')[0] ?? verb));
+// "Sends" → "send", for saying what a step is asked to do.
+const BARE = new Map([...VERBS].filter((verb) => !/^(?:init|setup)$/.test(verb)).map((verb) => [does(verb).split(' ')[0] ?? verb, verb]));
+/** What a step does, said two ways: "sends a letter" and "send a letter". Undefined when the sentence
+ * does not say what it does, or not in a few words. `sure`: it was written as one that does. */
+export function doing(sentence: string | undefined, sure = false): { does: string; todo: string } | undefined {
+  // "How many seats are left": it works that out.
+  if (sure && /^(?:how|what|which|whether|where|who) /i.test(sentence ?? '')) return doing(`Works out ${(sentence as string).charAt(0).toLowerCase()}${(sentence as string).slice(1)}`);
+  let text = (sentence ?? '').trim().replace(/[.!]+$/, '').split(/[;:(]| [–—-] |\.\s/)[0]?.trim() ?? '';
+  // One thing it does, not all of them: "reads the files and returns them".
+  const words = () => text.split(/\s+/).filter(Boolean);
+  // Only a thing it does after it: "stages" of a list is none.
+  const next = [...text.matchAll(/(?:,| and|, and| then|, then) ([a-z]+)\b/g)].find((one) => DOES.has(one[1] ?? ''));
+  if (next) text = text.slice(0, next.index).trim();
+  // How and when it does so, when it is long: never a piece of a list.
+  if (words().length > 12) text = text.replace(/, (?:so|which|where|when|with|without|plus|for|as|if|then|[a-z]+ing)\b.*$/, '');
+  const [first = '', ...rest] = words(), said = first.toLowerCase();
+  const bare = BARE.get(said) ?? (sure && /^[a-z]{3,}[^s]s$/.test(said) && !/^(?:is|are)$/.test(rest[0] ?? '') ? said.replace(/ies$/, 'y').replace(/(sh|ch|x|z)es$/, '$1').replace(/s$/, '') : undefined);
+  if (!bare || !rest.length || rest.length > 18 || codey(text)) return undefined;
+  return { does: [said, ...rest].join(' '), todo: [bare, ...rest].join(' ') };
+}
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -103,6 +123,8 @@ export function fromComment(comment: string, kind?: string): string | undefined 
   // "Logs whose edits are …" are logs, and a class is a thing: "Notes a founder can read" are notes.
   const thing = NOUNS.has(verb.replace(/s$/, '')) && (kind === 'class' || /^(?:whose|still|of|from|with|where)$/.test(rest[0] ?? ''));
   if (DOES.has(verb) && !thing) return ended(capital(text));
+  // "Free delivery from 50" is a rule, not freeing something: it reads as it stands.
+  if (verb === 'free' && !/^(?:the|a|an|its|their|this|that|these|those|all|any|every|each|one|up)$/.test(rest[0] ?? '')) return ended(capital(text));
   if (VERBS.has(verb) && /^[A-Z]/.test(first)) return ended(capital([does(verb), ...rest].join(' ')));
   const [head = ''] = text.split(/[,;:]/);
   if (thing || WHICH.test(text) || (THING.test(text) && !FINITE.test(head) && !/^\w+ \w+ \w+ed$/.test(head)))

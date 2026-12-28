@@ -161,7 +161,9 @@ function createBinsAi({
     linReads.length = 0;
     aiPanel.hidden = !ui.ai.open;
     const wrap = aiPanel.parentNode;
-    if (wrap?.classList && wrap.classList.contains('bn-pr-wide') !== !!(ui.ai.open && ui.ai.process)) { wrap.classList.toggle('bn-pr-wide', !!(ui.ai.open && ui.ai.process)); setTimeout(() => canvas.onFit?.(), 160); }
+    // Opened from a feature's card, it takes the card's place and its width: the map stays as wide as it was.
+    const wide = !!(ui.ai.open && ui.ai.process && !ui.ai.process.back && !ui.ai.trail?.some(one => one.process?.back));
+    if (wrap?.classList && wrap.classList.contains('bn-pr-wide') !== wide) { wrap.classList.toggle('bn-pr-wide', wide); setTimeout(() => canvas.onFit?.(), 160); }
     dockBranch();
     if (!ui.ai.open) { aiPanel.replaceChildren(); return; }
     const index = data.models;
@@ -243,7 +245,7 @@ function createBinsAi({
     const tag = h('span', { class: 'bn-tag bn-flow-tag' }, it.output === 'image' ? 'AI · picture' : it.json ? 'AI · JSON' : 'AI');
     const whole = data.logic ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'processOpen', id: it.id }, title: 'Everything around this call in the order it runs, as a picture: what starts it, its prompt, its rules, what it writes' }, flowIcon('start', 12), 'See how it works') : undefined;
     const head = h('div', { class: 'bn-asset-head' }, h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'AI call ', tag), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.does || it.symbol), where), h('div', { class: 'bn-pr-actions' }, whole, showOnMap));
-    const model = it.models.length ? h('div', { class: 'bn-flow-model' }, it.models.length > 1 ? 'Models: ' : 'Model: ', ...modelWords(it.models, one => one.key || 'written in the code', 'set by '), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
+    const model = it.models.length ? h('div', { class: 'bn-flow-model' }, it.models.length > 1 ? 'Models: ' : 'Model: ', ...modelWords(it.models, one => one.key || 'written in the code', 'set by '), it.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Which AI model answers depends on your setup');
     // Every file it is told, at a glance: its instructions', then the ones pasted into its message.
     const fileList = (label, list) => list.length ? [h('span', { class: 'bn-muted' }, label), ...list.flatMap((file, at) => [at ? ' ' : '', fileChip(file)])] : [];
     const filesAtGlance = it.prompts.length || it.inputs.length ? h('div', { class: 'bn-flow-model bn-ai-files' }, ...fileList('Told by ', it.prompts), it.prompts.length && it.inputs.length ? h('span', { class: 'bn-muted' }, ' · ') : undefined, ...fileList('Pasted in ', it.inputs)) : undefined;
@@ -301,7 +303,7 @@ function createBinsAi({
     const goKeys = entry => JSON.stringify(entry.part ? ['job:' + entry.part, ...(entry.stage ? ['stage:' + entry.stage] : [])] : []);
     const modelLine = entry => entry.models.length
       ? h('div', { class: 'bn-flow-model' }, ...modelWords(entry.models), entry.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined)
-      : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time');
+      : h('div', { class: 'bn-muted bn-flow-model' }, 'Which AI model answers depends on your setup');
     const aiRow = entry => h('li', { id: 'bn-ai-' + entry.id, class: 'bn-flow-ai bn-ai-row' + (ui.ai.entry === entry.id ? ' on' : '') },
       h('div', { class: 'bn-ai-line' }, h('span', { class: 'bn-tag bn-flow-tag' }, entry.output === 'image' ? 'AI · picture' : entry.json ? 'AI · JSON' : 'AI'), ' ',
         h('button', { type: 'button', class: 'bn-ai-name', data: { bins: 'aiGo', kind: 'ai', id: entry.id, path: goKeys(entry) }, title: 'What it is told, and where it is' }, entry.does || entry.symbol)),
@@ -591,6 +593,7 @@ function createBinsAi({
     let body;
     if (!result) body = [h('p', { class: 'bn-muted' }, 'Reading…')];
     else if (result.status === 'binary') body = [h('p', { class: 'bn-muted' }, 'This file is not text. Open it in the editor.')];
+    else if (result.status === 'hidden') body = [h('p', { class: 'bn-muted' }, 'Yamori doesn’t show hidden or private files. Use “Open in editor” to read it.')];
     else if (result.status !== 'found') body = [h('p', { class: 'bn-muted' }, 'Yamori couldn’t read this file.')];
     else {
       const all = result.text || '', range = asset.range;
@@ -686,6 +689,8 @@ function createBinsAi({
     const placed = all.map((item, index) => {
       const cell = grid.cells[index], home = { x: inner.x + cell.x, y: inner.y + cell.y }, saved = ui.layout[container + '>' + item.key];
       const at = saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? { x: inner.x + saved.x / 10000 * inner.w, y: inner.y + saved.y / 10000 * inner.h } : home;
+      // The first look has every part in view, also one that was dragged past the edge.
+      if (!node && at !== home) { at.x = Math.max(inner.x, Math.min(inner.x + inner.w - cell.w, at.x)); at.y = Math.max(inner.y, Math.min(inner.y + inner.h - cell.h, at.y)); }
       return { item, rect: { x: at.x, y: at.y, w: cell.w, h: cell.h }, home, saved: !!saved };
     });
     return { level, kids: placed, inner, groups: grouped.groups, container, review };

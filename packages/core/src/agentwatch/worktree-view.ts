@@ -20,6 +20,7 @@ import {
 import type { Database } from '../stages/sqlite.ts';
 import { atWork } from './at-work.ts';
 import { AGENT_NAMES } from './detect/view.ts';
+import { lastTests } from './last-tests.ts';
 import type { SessionPost } from './link.ts';
 import type { Orca, OrcaWorktree } from './orca.ts';
 import { wordsOf } from './past.ts';
@@ -202,6 +203,14 @@ export function worktreeView(host: WorktreeViewHost) {
         const orca = inOrca?.get(realOf(item.path));
         const who = whoOf(item, orca);
         const plan = planOf(item);
+        const tests = lastTests(
+          host.database(),
+          item.sessions.map(({ id, spans, left, lastEventAt }) => ({
+            id,
+            ...(spans ? { spans } : {}),
+            ...(left ? { until: lastEventAt } : {}),
+          })),
+        );
         return {
           name: item.name,
           ...(who ? { who } : {}),
@@ -225,6 +234,8 @@ export function worktreeView(host: WorktreeViewHost) {
           // What its latest session was asked: the search finds it by that.
           ...(item.sessions[0]?.title ? { asked: item.sessions[0].title } : {}),
           ...(plan ? { plan } : {}),
+          // Its last test run on record, and whether something was changed after it.
+          ...(tests ? { tests } : {}),
           // What Orca says of the agents open there now, when it manages this worktree.
           ...(orca ? { orca: { name: orca.name, agents: orca.agents } } : {}),
           // Whether its work still merges into the branch it left, when git could say.
@@ -232,8 +243,16 @@ export function worktreeView(host: WorktreeViewHost) {
         };
       }),
       overlaps: report.overlaps,
-      // Pairs that change a file or a part in common: whether git can merge them, and the files it cannot.
-      ...(facts ? { merges: facts.pairs } : {}),
+      // Pairs that change a file or a part in common: whether git can merge them, and the files it cannot, with
+      // where on the map those are: the clash is marked there before the two are compared.
+      ...(facts
+        ? {
+            merges: facts.pairs.map((pair) => ({
+              ...pair,
+              ...(pair.clean ? {} : { at: pair.files.flatMap((file) => stages.get(file) ?? []) }),
+            })),
+          }
+        : {}),
     };
   }
   async function request(value: Record<string, unknown>, call: WorktreeCall): Promise<void> {

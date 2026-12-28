@@ -8,6 +8,7 @@ interface SyntaxNode {
   startPosition: { row: number };
   endPosition: { row: number };
   childForFieldName(name: string): SyntaxNode | null;
+  descendantsOfType?(types: string[]): (SyntaxNode | null)[];
 }
 
 const words = (name: string) => name.replace(/^_+/, '').replace(/[_-]+/g, ' ');
@@ -113,7 +114,8 @@ export function inspectPythonStep(root: SyntaxNode, file: string, symbol: string
   return { settings: [...settings], rules: [...ruleNames].slice(0, 40).flatMap(name => { const def = definitions.get(name); return def ? [summarizeRule(def, file, constants)] : []; }) };
 }
 
-const JS_FUNCTION = /^(?:function_declaration|function_expression|generator_function_declaration|method_definition|arrow_function)$/;
+const JS_FUNCTIONS = ['function_declaration', 'function_expression', 'generator_function_declaration', 'method_definition', 'arrow_function'];
+const JS_FUNCTION = new RegExp(`^(?:${JS_FUNCTIONS.join('|')})$`);
 const JS_REFERENCE = /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 
 export function referenceLabel(ref: string) {
@@ -144,13 +146,28 @@ function isPresenceGuard(node: SyntaxNode, subject: string) {
   return false;
 }
 
-export function inspectJavaScriptStep(root: SyntaxNode, file: string, symbol: string, line: number): Decision[] {
-  const selected = [...descend(root)].find(node => {
-    if (!JS_FUNCTION.test(node.type)) return false;
+// The named functions of a parsed file, found once: every step of the file is one of them.
+const functionsIn = new WeakMap<SyntaxNode, Map<string, { node: SyntaxNode; start: number; end: number }[]>>();
+function namedFunctions(root: SyntaxNode) {
+  const known = functionsIn.get(root);
+  if (known) return known;
+  const out = new Map<string, { node: SyntaxNode; start: number; end: number }[]>();
+  for (const node of root.descendantsOfType?.(JS_FUNCTIONS) ?? [...descend(root)].filter(one => JS_FUNCTION.test(one.type))) {
+    if (!node) continue;
     const declaration = node.parent?.type === 'variable_declarator' ? node.parent : node;
+    const name = field(declaration, 'name')?.text;
+    if (!name) continue;
     const start = declaration.parent?.type === 'export_statement' ? declaration.parent : declaration;
-    return field(declaration, 'name')?.text === symbol && line >= lineOf(start) && line <= node.endPosition.row + 1;
-  });
+    const found = out.get(name) ?? [];
+    found.push({ node, start: lineOf(start), end: node.endPosition.row + 1 });
+    out.set(name, found);
+  }
+  functionsIn.set(root, out);
+  return out;
+}
+
+export function inspectJavaScriptStep(root: SyntaxNode, file: string, symbol: string, line: number): Decision[] {
+  const selected = namedFunctions(root).get(symbol)?.find(one => line >= one.start && line <= one.end)?.node;
   const body = selected && field(selected, 'body');
   if (!body) return [];
   const results: Decision[] = [];

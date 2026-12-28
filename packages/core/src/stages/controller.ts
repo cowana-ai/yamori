@@ -3,6 +3,8 @@
 // One SQLite store per project folder. Everything shown is served from SQLite,
 // the caches and the notes on disk; AI runs only on an explicit action or
 // after saves settle, and every call is logged.
+import { openAgents } from '../agentwatch/orca-agents.ts';
+import { orcaManagers } from '../agentwatch/orca-manager.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,23 +20,31 @@ import { highlightBrief, highlightTask } from './path-highlights.ts';
 import { inputPaths } from './input-paths.ts';
 import * as mapApi from './map-api.ts';
 import { inspectJavaScriptStep, inspectPythonStep } from './step-logic.ts';
+import { StepTrees } from './step-trees.ts';
+import { answering, pause, turn } from './turns.ts';
 import { digestOf, TouchedStore, trustSummary } from './staleness.ts';
 import { Questions } from './questions.ts';
 import { BEHAVIOUR_LIMITS } from './behaviour.ts';
 import { askAboutCommits, codeFile, MIN_KEY } from './behaviour-commits.ts';
 import { behaviourWords, codey, WordsStore, wordsKey } from './behaviour-words.ts';
 import { PlanStepsStore, readPlanSteps } from '../project/plan-steps.ts';
-import { worktreeNamed } from '../project/worktrees.ts';
+import { listWorktrees, worktreeNamed } from '../project/worktrees.ts';
 import { AccountStore, accountFacts, accountKey, plainAccount, writeAccount } from './worktree-account.ts';
+import { MeetsDesk } from './meets-desk.ts';
+import { SendDesk } from './send-desk.ts';
 import { ChangeWordsStore, changesKey, changeWords, worktreeBehaviour } from './worktree-changes.ts';
+import { type StoryFacts, StoryStore, storyKey, storyTask, wholeStory, writeStory } from './worktree-story.ts';
+import { type MapStep, movedFiles, movedStep } from './moved-steps.ts';
+import { type LinePart, PartLines, partLines } from './part-lines.ts';
 import { cleanPseudocodeSettings, writeProjectConfig, readProjectConfig } from '../config/user-config.ts';
 import * as review from './review.ts';
-import { Vault, vaultRoot, allowedNotesDir, freeText, parseNote } from './vault.ts';
+import { mainCheckout, ownsSharedNotes } from '../project/git-folders.ts';
+import { Vault, vaultRoot, allowedNotesDir, mergeLogs, parseNote, personText } from './vault.ts';
 import { claimNotes, newNotesLease, NOTES_BEAT_MS, releaseNotes, writtenElsewhere } from './notes-writer.ts';
 import * as steer from './steer.ts';
 import { lineDiff } from '../shared/text.ts';
 import { callTree, definitions, codeOnly } from './callgraph.ts';
-import { partData, listProjectFiles } from './datafiles.ts';
+import { partDataInPieces, listProjectFiles } from './datafiles.ts';
 import { partLayers } from './layers.ts';
 import { fsWatcher, NOTHING } from '../host/watcher.ts';
 import { patchBlocks } from '../project/patch-blocks.ts';
@@ -125,16 +135,16 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // project lives in; else the folder remembered in the user's own settings; else
   // .yamori/notes/ in the project. A vault Obsidian has open is only suggested
   // (useVault), never picked by itself: opening another vault moves nothing.
-  function vaultPathFor(item: any) {
+  function vaultPathFor(root: any) {
     const configured = String(setting('obsidian.vaultPath', '') || '').trim();
     if (configured) return configured;
-    for (let dir = item.root; ; dir = path.dirname(dir)) {
+    for (let dir = root; ; dir = path.dirname(dir)) {
       if (fs.existsSync(path.join(dir, '.obsidian'))) return dir;
       if (path.dirname(dir) === dir) break;
     }
-    const remembered = readProjectConfig(item.root).vaultDir;
+    const remembered = readProjectConfig(root).vaultDir;
     // A remembered Yamori/<project> folder: its vault is two levels up.
-    if (remembered && allowedNotesDir(remembered, item.root) && remembered !== vaultRoot({ root: item.root })) return path.dirname(path.dirname(remembered));
+    if (remembered && allowedNotesDir(remembered, root) && remembered !== vaultRoot({ root })) return path.dirname(path.dirname(remembered));
     return '';
   }
   // The notes in use, without looking for a new place (panel refreshes, notes, agents).
@@ -142,23 +152,34 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   // Picks the notes folder. Only from attach, settings changes and useVault: never on
   // a refresh. When it changes and the old folder has notes, nothing is copied or
   // deleted; the founder is asked (moveNotes, keepNotes).
+  // A linked worktree has its own map of its own branch, so it never writes the vault folder
+  // it shares with the main checkout: its notes stay in the worktree, out of git, and there is
+  // nothing to move or to choose.
   function vaultFor(item: any) {
-    const vaultPath = vaultPathFor(item);
+    const own = ownsSharedNotes(item.root), shared = vaultPathFor(own ? item.root : mainCheckout(item.root)), vaultPath = own ? shared : '';
+    item.sharedNotes = !own && shared ? vaultRoot({ vaultPath: shared, root: item.root }) : undefined;
     if (item.vault && item.vault.vaultPath === vaultPath) return item.vault;
     const before = item.vault?.dir;
     // This process writes the old folder no more.
     if (item.vault && item.db) { releaseNotes(item.db, item.vault.dir, item.notesLease); item.notesWriter = false; item.notesRev = undefined; }
     item.vault = new Vault({ vaultPath, root: item.root });
     const local = path.join(item.root, PROJECT_DIR, PROJECT_FILES.notes);
-    const from = [before, local].find(dir => dir && dir !== item.vault.dir && hasNotes(dir) && dir !== item.keptNotes);
+    const from = own && [before, local].find(dir => dir && dir !== item.vault.dir && hasNotes(dir) && dir !== item.keptNotes);
     item.vaultMove = from ? { from, to: item.vault.dir } : undefined;
     // Suggest (never pick) a vault Obsidian has open, when notes are still in the project.
-    item.vaultSuggestion = !vaultPath && setting('obsidian.auto', true) !== false ? knownVaults(obsidianConfig)[0]?.path : undefined;
+    item.vaultSuggestion = own && !vaultPath && setting('obsidian.auto', true) !== false ? knownVaults(obsidianConfig)[0]?.path : undefined;
     item.vaultWatch?.dispose(); item.vaultWatch = undefined;
     // Agents' add_note (MCP, outside VS Code) finds the notes folder in the user's own settings, never in the repo.
     try { writeProjectConfig(item.root, { vaultDir: item.vault.dir }); } catch { /* Agents then use .yamori/notes. */ }
     if (item.db) sync(item);
     return item.vault;
+  }
+  // A worktree's own copy of notes that belong in a vault: a new folder ignores itself, so an
+  // agent's `git add` never picks it up. Notes the project keeps in git stay as they are.
+  function keepOutOfGit(item: any) {
+    if (!item.sharedNotes || fs.existsSync(item.vault.dir)) return;
+    fs.mkdirSync(item.vault.dir, { recursive: true });
+    fs.writeFileSync(path.join(item.vault.dir, '.gitignore'), '*\n');
   }
   const hasNotes = (dir: any) => { try { return fs.readdirSync(dir, { recursive: true }).some(name => String(name).endsWith('.md')); } catch { return false; } };
   // Move notes, only on the founder's click: each note is copied unless the new folder
@@ -167,24 +188,33 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
   function moveNotes(item: any) {
     const move = item.vaultMove;
     if (!move || !fs.existsSync(move.from)) { item.vaultMove = undefined; return { copied: 0, kept: 0 }; }
-    let copied = 0, kept = 0, updated = 0;
+    let copied = 0, kept = 0, updated = 0, joined = 0;
     const label = path.basename(move.from) === PROJECT_FILES.notes ? 'project notes' : path.basename(move.from);
     // Text a person wrote: everything outside Yamori's section (a note with no section is all theirs).
-    const ownText = (bytes: Buffer) => !!freeText(parseNote(bytes.toString('utf8')));
+    const ownText = (bytes: Buffer) => !!personText(parseNote(bytes.toString('utf8')));
     for (const rel of fs.readdirSync(move.from, { recursive: true }).map(String).filter(name => name.endsWith('.md'))) {
       const source = path.join(move.from, rel), bytes = fs.readFileSync(source);
       let target = path.join(move.to, rel), replace = false;
       if (fs.existsSync(target)) {
         const there = fs.readFileSync(target);
         if (there.equals(bytes)) continue;
+        // A day's log is only added to, never written again from the map: both copies become one.
+        const log = mergeLogs(there.toString('utf8'), bytes.toString('utf8'));
+        if (log !== undefined) { item.vault.put(target, log); joined++; continue; }
         // Only Yamori's own text: the new folder's copy is rewritten by the next write, in place.
         if (!ownText(bytes)) { updated++; continue; }
         // Your text, over a copy that holds only Yamori's: it takes that copy's place.
         if (!ownText(there)) replace = true;
         else {
-          // Your text in both: both kept.
-          target = path.join(move.to, rel.replace(/\.md$/, ' (from ' + label + ').md')); kept++;
-          if (fs.existsSync(target) && fs.readFileSync(target).equals(bytes)) continue;
+          // Your text in both: both kept. Skip when an earlier side-by-side copy already matches.
+          let same = false;
+          for (let n = 1; ; n++) {
+            const suffix = n === 1 ? ' (from ' + label + ').md' : ' (from ' + label + ' ' + n + ').md';
+            target = path.join(move.to, rel.replace(/\.md$/, suffix));
+            if (!fs.existsSync(target)) { kept++; break; }
+            if (fs.readFileSync(target).equals(bytes)) { same = true; break; }
+          }
+          if (same) continue;
         }
       }
       fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -192,9 +222,12 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (!fs.readFileSync(target).equals(bytes)) throw new Error('A copied note did not match its original: ' + rel + '. Nothing was removed.');
       copied++;
     }
-    fs.renameSync(move.from, move.from + '.moved-' + new Date().toISOString().slice(0, 10));
+    const movedBase = move.from + '.moved-' + new Date().toISOString().slice(0, 10);
+    let movedTo = movedBase;
+    for (let n = 2; fs.existsSync(movedTo); n++) movedTo = movedBase + '-' + n;
+    fs.renameSync(move.from, movedTo);
     item.vaultMove = undefined;
-    return { copied, kept, updated };
+    return { copied, kept, updated, joined };
   }
   // Notes are written and watched only once there is a map to write. Only what a person
   // can edit wakes the map (a name in front matter, the free text): Yamori's own writes,
@@ -261,6 +294,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.notesWriter = claimNotes(db, item.vault.dir, item.notesLease, { force: take }) === 'held';
     if (!item.notesWriter) { watchVault(item); return; }
     try {
+      keepOutOfGit(item);
       const files = item.vault.syncSystem(db, item.entry.graph || { files: {} }, { notes: item.entry.notes, anatomy: item.notesLayers?.layers });
       item.lastSync = { at: new Date().toISOString(), notes: files.length, error: '' };
       item.notesRev = db.rev();
@@ -318,7 +352,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     ...(item.mapping ? { mapping: item.mapping } : {}),
       changes: { pending: item.scheduler?.pending.length || 0, auto: autoUpdate(), background: backgroundState(item) },
       vaultMove: item.vaultMove, vaultSuggestion: item.vaultSuggestion, trusted: trusted(),
-      vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : '.yamori/notes in this project', dir: vault.dir, lastSync: item.lastSync } });
+      vault: { obsidian: vault.obsidian, where: vault.obsidian ? path.basename(vault.vaultPath) + ' › Yamori › ' + vault.repo : item.sharedNotes ? '.yamori/notes in this worktree' : '.yamori/notes in this project', dir: vault.dir, shared: item.sharedNotes, lastSync: item.lastSync } });
   // yamori.map.layered: the panel gets this small shell and asks for each map layer as
   // it opens it (map/* messages, mapRequest); otherwise one full state, as before.
   // yamori.map.bins (default on, as in the browser map): the zoomable bins map. It speaks the
@@ -543,18 +577,29 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const asksMin = Number(dbFor(item, false)?.meta(MIN_KEY)) || BEHAVIOUR_LIMITS.functions;
     return { pseudocode, profile, providers, agents, asks: { min: asksMin }, editable: trusted() };
   }
-  // The notes only preview files that were matched to a verified relationship in this map.
-  const assetPath = (file: unknown): file is string => typeof file === 'string' && file.length <= 520 &&
-    !/[\\:\x00]/.test(file) && file.split('/').every(segment => segment && !segment.startsWith('.') && !EXCLUDED_DIRS.includes(segment));
-  async function referenceAsset(root: string, file: string) {
-    if (!assetPath(file)) throw new Error('That file is outside this map.');
+  // The notes only preview files that were matched to a verified relationship in this map. A project's own
+  // files whose names start with a dot can hold its secrets, so they are never read here; the one kind that
+  // is prose for people is: a .changeset folder's Markdown at the top of the project.
+  const insideProject = (file: unknown): file is string => typeof file === 'string' && file.length <= 520 &&
+    !/[\\:\x00]/.test(file) && file.split('/').every(segment => segment && segment !== '.' && segment !== '..');
+  const assetPath = (file: unknown): file is string => insideProject(file) &&
+    file.replace(/^\.changeset\/(?=[^/]+\.md$)/, '').split('/').every(segment => !segment.startsWith('.') && !EXCLUDED_DIRS.includes(segment));
+  // hidden: it is in the project, and kept out of sight on purpose. `shown`: which files it may be.
+  class HiddenFile extends Error {}
+  async function referenceAsset(root: string, file: string, shown: (file: unknown) => boolean = assetPath) {
+    if (!insideProject(file)) throw new Error('That file is outside this map.');
+    if (!shown(file)) throw new HiddenFile('That file is hidden from the map.');
     const [realRoot, realFile] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(path.join(root, file))]);
-    const rel = path.relative(realRoot, realFile);
-    if (path.isAbsolute(rel) || !assetPath(rel.split(path.sep).join('/')) || !(await fs.promises.stat(realFile)).isFile())
+    const rel = path.relative(realRoot, realFile).split(path.sep).join('/');
+    if (path.isAbsolute(rel) || !insideProject(rel) || !(await fs.promises.stat(realFile)).isFile())
       throw new Error('That file is outside this map.');
+    if (!shown(rel)) throw new HiddenFile('That file is hidden from the map.');
     return realFile;
   }
 
+  // What the page asks for as someone moves around the map, a feature's card included: these go before
+  // anything read in the background.
+  const CLICKS = new Set(['open', 'system', 'stage', 'steps', 'step', 'process', 'layers', 'source', 'valueFlow', 'aiCall', 'worktrees', 'worktreeChanges']);
   // Map requests read one layer at a time. Describe is an explicit write for one step.
   async function mapRequest(item: any, value: any) {
     const kind = String(value.type).slice(4), req = Number(value.req) || 0;
@@ -606,12 +651,23 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         }
         case 'step': {
           const stage = String(value.stage || ''), position = Number(value.position);
-          const textOf = (file: string) => { try { return fs.readFileSync(path.join(item.entry.root.fsPath, ...file.split('/')), 'utf8'); } catch { return undefined; } };
-          const links = await linksFor(part);
-          const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, links, textOf);
-          const logic = bins() && payload ? await stepLogic(item, payload, links, textOf) : undefined;
-          const references = bins() && payload ? [...new Set(mapApi.functionReferences(graph, payload, links).map(ref => ref.name))] : undefined;
-          reply(payload ? { ...payload, ...(logic ? { logic } : {}), ...(references ? { references } : {}) } : { part, stage, position, missing: true, rev: db.rev() }); return;
+          const read = (file: string) => textOf(item, file);
+          // `ahead`: a feature's card opened, and the page fetches the steps it lists before a click asks for one.
+          if (value.ahead === true) await turn();
+          const answer = async (links: any) => {
+            const payload = part && mapApi.stepPayload(db, graph, item.entry.explanations, part, stage, position, links, read);
+            const logic = bins() && payload ? await stepLogic(item, payload, links, read) : undefined;
+            const references = bins() && payload ? [...new Set(mapApi.functionReferences(graph, payload, links).map(ref => ref.name))] : undefined;
+            reply(payload ? { ...payload, ...(logic ? { logic } : {}), ...(references ? { references } : {}) } : { part, stage, position, missing: true, rev: db.rev() });
+          };
+          // What the part's steps call is read from all its files: after an edit in any of them that takes
+          // a while. A click gets the step with the calls last read, and a second answer once they are read again.
+          const reading = part ? callLinks(item, part).catch(() => {}) : undefined;
+          const known = item.callLinks?.[part];
+          if (value.ahead === true || known?.signature === item.callLinksWanted?.[part]) { await reading; await answer(item.callLinks?.[part] || {}); return; }
+          await answer(known || {});
+          void reading?.then(() => { if (!item.closed && item.callLinks?.[part] && item.callLinks[part] !== known) return answer(item.callLinks[part]); }).catch(() => {});
+          return;
         }
         case 'describeStep':
           if (bins()) await describeWalkthrough(item, value);
@@ -769,7 +825,62 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
           if (!made) { reply({ status: bins() && name && await worktreeNamed(item.root, name).catch(() => undefined) ? 'later' : 'missing', name }); return; }
           // Not worded as it is now: what was last said of that step, until it is.
           const { words, last, missing } = new ChangeWordsStore(item.root).read(made.steps, made.name), said = { ...last, ...words };
-          reply({ status: 'read', name, changes: made.rows, ...(Object.keys(said).length || !missing.length ? { words: said } : {}), writes: missing.length ? (trusted() ? 'asked' : 'untrusted') : 'done', account: accountOf(item, made) });
+          reply({ status: 'read', name, changes: made.rows, ...(Object.keys(said).length || !missing.length ? { words: said } : {}), writes: missing.length ? (trusted() ? 'asked' : 'untrusted') : 'done', account: accountOf(item, made), story: storyOf(item, db, made, said) });
+          return;
+        }
+        // Each part it changes, told as before, after and how it runs (worktree-story.ts): the map's quick model,
+        // only in a trusted folder, once per set of changes and once the steps have their words.
+        case 'worktreeStory': {
+          const name = String(value.name || '').slice(0, 300);
+          const made = bins() && name ? await worktreeChangesFor(item, db, graph, name).catch(() => undefined) : undefined;
+          if (!made) { reply({ status: 'missing', name }); return; }
+          const { words, last } = new ChangeWordsStore(item.root).read(made.steps, made.name), said = { ...last, ...words };
+          if (storyOf(item, db, made, said).writes === 'asked') {
+            const facts = storyFacts(item, db, made, said), key = storyKey(facts);
+            item.worktreeStoryRuns ||= new Map();
+            const run = item.worktreeStoryRuns.get(key) || writeStory({ root: item.root, name: made.name, facts, ask: cheapAskFor(item, { word: 'Reading', label: made.name }) }).finally(() => item.worktreeStoryRuns.delete(key));
+            item.worktreeStoryRuns.set(key, run);
+            if (!(await run)) { reply({ status: 'failed', name, story: { ...storyOf(item, db, made, said), writes: 'failed' } }); return; }
+          }
+          reply({ status: 'written', name, story: storyOf(item, db, made, said) });
+          return;
+        }
+        // One casual line for each part, for its box (part-lines.ts): the quick model, in a trusted folder.
+        case 'partLines': {
+          const parts = linePartsOf(db);
+          if (!trusted() || !parts.length) { reply({ status: 'untrusted' }); return; }
+          const run = item.partLinesRun ||= partLines({ root: item.root, parts, ask: cheapAskFor(item, { word: 'Reading', label: 'the map' }) }).finally(() => { item.partLinesRun = undefined; });
+          reply({ status: 'written', lines: await run });
+          return;
+        }
+        // Where these features meet, though they changed different files and git can merge them, and
+        // whether that is bad (worktree-meets.ts): from the code, no model. The page is told to ask
+        // again (map/worktreeMeetsChanged) when a save, a commit or a merge changes what it is read from.
+        case 'worktreeMeets': {
+          const names = (Array.isArray(value.names) ? value.names : []).filter((name: any) => typeof name === 'string').map((name: string) => name.slice(0, 300));
+          if (!bins() || names.length < 2) { reply({ status: 'missing', pairs: [] }); return; }
+          const desk: MeetsDesk = item.meetsDesk ||= new MeetsDesk({
+            root: item.root, indexer: () => item.indexer ||= new project.Indexer(), view: (file, text) => project.sourceView(file, text).text, watcher, trusted, managers: orcaManagers(),
+            changed: () => { if (!item.closed) void item.host?.postMessage({ type: 'map/worktreeMeetsChanged', req: 0 }); },
+          });
+          const told = await desk.look(db, names, (some) => reply({ status: 'reading', ...some }));
+          reply(value.tag === told.tag ? { status: 'read', tag: told.tag, same: true } : { status: 'read', ...told });
+          return;
+        }
+        // The agents open in Orca, for the person to choose whom to send something from the map; and the send
+        // (send-desk.ts). About one feature, or two of them and what the gecko says of them, by its first
+        // words. The words are the person's; which files to look at is added in core.
+        // `reply`: typed in the feature's Chat tab, so it goes as it is.
+        case 'worktreeAgents':
+        case 'worktreeSend': {
+          const names = (Array.isArray(value.names) ? value.names : []).filter((name: any) => typeof name === 'string').slice(0, 2).map((name: string) => name.slice(0, 300));
+          const meeting = typeof value.first === 'string' && value.first ? value.first : undefined;
+          const about = !bins() || !names.length ? undefined
+            : meeting ? (item.meetsDesk as MeetsDesk | undefined)?.about(db, names, meeting)
+            : { features: (await listWorktrees(item.root)).filter(one => names.includes(one.name)).sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name)).map(({ name, path: folder }) => ({ name, path: folder })) };
+          if (!about?.features.length) { reply({ status: 'missing' }); return; }
+          const desk: SendDesk = item.sendDesk ||= new SendDesk({ agents: () => openAgents(), tell: orcaManagers().tell, trusted });
+          reply(kind === 'worktreeSend' ? await desk.send(about, String(value.note || ''), String(value.agent || '').slice(0, 100), typeof value.reply === 'string' ? value.reply.slice(0, 60) : undefined) : await desk.list(about));
           return;
         }
         // How the feature changes the system, as a whole (worktree-account.ts): the map's quick model,
@@ -1025,6 +1136,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         // A whole process (process.ts, no model): what starts it, then each read, rule, AI call
         // with what it is told, ML model, call into more and write, in the order of the code.
         case 'process': {
+          if (value.ahead === true) await turn();
           const found = await processOf(item, db, graph, value);
           const story = found ? cachedProcessStory(item.root, found) : undefined;
           reply({ rev: db.rev(), ...(found ? { process: found, ...(story ? { story } : {}) } : { missing: true }) });
@@ -1124,7 +1236,9 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'asset': {
           const file = value.file;
           let real: string;
-          try { real = await referenceAsset(item.root, file); } catch { reply({ status: 'missing', file }); return; }
+          // Opened in the person's own editor nothing of it comes here, so a hidden one may be; never git's own.
+          const shown = value.open === true ? (one: unknown) => !/(^|\/)\.git(\/|$)/i.test(String(one)) : undefined;
+          try { real = await referenceAsset(item.root, file, shown); } catch (error) { reply({ status: error instanceof HiddenFile ? 'hidden' : 'missing', file }); return; }
           if (value.open === true) {
             if (!map.openReferenceAsset) { reply({ status: 'unavailable', file }); return; }
             await map.openReferenceAsset(item.entry, file, real);
@@ -1148,7 +1262,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         case 'parts': {
           const wiring = await wiringFor(item, db, graph);
           processesFor(item, db, wiring);
-          reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes, wiring), db.rev()), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) });
+          const said = bins() ? new PartLines(item.root).read(linePartsOf(db)) : undefined;
+          reply({ ...mapApi.partsPayload(system.systemView(db, graph, item.entry.notes, wiring), db.rev()), ...(said ? { lines: said.lines, ...(said.missing.length && trusted() ? { linesAsked: true } : {}) } : {}), ...(bins() ? { trail: learningTrail(db), canRemember: !db.readOnly } : {}) });
           return;
         }
         // How reliable each part's map is; coverage measured again only where code or steps changed.
@@ -1264,7 +1379,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     try { if (dbFor(item, false)) { vaultFor(item); sync(item); } } catch { /* Shown on the next post. */ }
     return item;
   }
-  function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) { item.host = undefined; item.pageReady = false; item.landing = undefined; item.planWaiting = false; } }
+  function detach(entry: any) { const item = projects.get(entry.root.toString()); if (item) { item.host = undefined; item.meetsDesk?.dispose(); item.meetsDesk = undefined; item.pageReady = false; item.landing = undefined; item.planWaiting = false; } }
   // Code that changed while Yamori was closed: hash comparison only.
   // A file's text, for step code.
   // Kept between reads while the file is unchanged on disk (text-cache.ts), so the wiring after an
@@ -1682,6 +1797,14 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       view: (file: string, text: string) => project.sourceView(file, text).text,
     };
   }
+  const linePartsOf = (db: any): LinePart[] => db.workflows().map((one: any) => ({ id: one.id, name: one.name || one.id, ...(one.summary ? { summary: one.summary } : {}), stages: db.stages(one.id).map((stage: any) => stage.name) }));
+  // The places of a worktree's functions whose files have another name on this map (moved-steps.ts).
+  async function movedIn(item: any, db: any, worktree: any) {
+    const steps: MapStep[] = db.workflows().flatMap((workflow: any) => db.steps(workflow.id).map((step: any) => ({ file: step.file, symbol: step.symbol, part: workflow.id, stage: step.stage_id, ...(step.what ? { what: step.what } : {}) })));
+    const known = new Set(steps.map((step) => step.file));
+    if (worktree.path === item.root || !worktree.mergeBase || worktree.files.every((file: any) => known.has(file.path) || fs.existsSync(path.join(item.root, file.path)))) return { known, step: () => undefined };
+    return { known, step: movedStep(steps, await movedFiles(item.root, worktree.mergeBase)) };
+  }
   // A worktree's behaviour changes (worktree-changes.ts), read again when its files or the map change.
   async function worktreeChangesFor(item: any, db: any, graph: any, name: string) {
     const worktree = await worktreeNamed(item.root, name);
@@ -1692,7 +1815,8 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.worktreeChanges ||= new Map();
     const known = item.worktreeChanges.get(worktree.path);
     if (known?.stamp === stamp) return known;
-    const changes = await worktreeBehaviour(behaviourInput(item, db, wiring), worktree);
+    const moved = await movedIn(item, db, worktree), input = behaviourInput(item, db, wiring);
+    const changes = await worktreeBehaviour({ ...input, stepOf: (file, symbol) => input.stepOf(file, symbol) ?? moved.step(file, symbol), onMap: (file) => moved.known.has(file) }, worktree);
     // A new function has no step yet: it is shown where its file's steps are, when they share one stage.
     const homes = new Map<string, { part: string; stage: string } | null>();
     for (const workflow of db.workflows())
@@ -1703,11 +1827,13 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       }
     const rows = changes.map((change) => {
       const home = change.part && change.stage ? { part: change.part, stage: change.stage } : homes.get(change.file) || undefined;
+      // Where that code is on this map, when it was moved since; `from`: what its own file is called.
+      const here = moved.step(change.file, change.symbol);
       return {
         key: change.key,
-        file: change.file,
-        symbol: change.symbol,
-        line: change.line,
+        file: here?.file ?? change.file,
+        symbol: here?.symbol ?? change.symbol,
+        ...(here ? { from: change.file } : { line: change.line }),
         ...(home ? { part: home.part, stage: home.stage, partName: db.workflow(home.part)?.name || home.part, stageName: db.stage(home.part, home.stage)?.name || home.stage } : {}),
         // Its own step on the map (not only its file's stage).
         ...(change.part && change.stage ? { step: true } : {}),
@@ -1728,6 +1854,21 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     item.worktreeChanges.set(worktree.path, made);
     if (item.worktreeChanges.size > 12) item.worktreeChanges.delete(item.worktreeChanges.keys().next().value);
     return made;
+  }
+  // What the story of its parts is written from: each part's changed steps and what is said of them. A part that
+  // only holds a changed file, with no changed step the map can place, is there with none.
+  function storyFacts(item: any, db: any, made: any, words: any): StoryFacts {
+    const lines = new PartLines(item.root).read(linePartsOf(db)).lines, by = new Map<string, any[]>();
+    made.rows.forEach((row: any, at: number) => { if (row.part) by.set(row.part, [...(by.get(row.part) || []), made.changes[at]]); });
+    return {
+      parts: [...by].map(([id, changes]) => { const what = lines[id] ?? db.workflow(id)?.summary; return { id, name: db.workflow(id)?.name || id, ...(what ? { what } : {}), changes }; }),
+      words, names: made.facts.names, account: accountOf(item, made).lines.map((one: any) => one.text),
+    };
+  }
+  function storyOf(item: any, db: any, made: any, words: any) {
+    const facts = storyFacts(item, db, made, words), told = new StoryStore(item.root).find(made.name, storyKey(facts));
+    const asked = storyTask(facts).asked.length > 0;
+    return { ...wholeStory(facts, told?.story), writes: told?.current || !asked ? 'done' : trusted() ? 'asked' : 'untrusted' };
   }
   // What is said of a feature as a whole, each line with the part of the map it is about: the model's
   // account, else what its commits and its code say (plain). writes: whether the model is to be asked.
@@ -1782,12 +1923,26 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     const steps = db.steps(workflowId), keys = new Set(steps.map((step: any) => step.file + '#' + step.symbol));
     const signature = db.files(workflowId).map((file: any) => file.path + ':' + (graph.files[file.path]?.hash || '')).join('|') + '|' + [...keys].sort().join(',');
     item.callLinks ||= {};
+    item.callLinksWanted ||= {};
+    item.callLinksRuns ||= new Map();
+    item.callLinksWanted[workflowId] = signature;
     if (item.callLinks[workflowId]?.signature === signature) return;
+    // Being read for someone else already: one reading serves both.
+    const running = item.callLinksRuns.get(workflowId);
+    if (running?.signature === signature) return running.done;
+    const done = readCallLinks(item, workflowId, { db, graph, workflow, steps, keys, signature }).finally(() => { if (item.callLinksRuns.get(workflowId)?.done === done) item.callLinksRuns.delete(workflowId); });
+    item.callLinksRuns.set(workflowId, { signature, done });
+    return done;
+  }
+  // Read in pieces: a click in between is answered.
+  async function readCallLinks(item: any, workflowId: any, { db, graph, workflow, steps, keys, signature }: any) {
     const files = [...new Set([...db.files(workflowId).map((file: any) => file.path), ...(system.areasOf(graph).find(area => area.folder === workflow.folder)?.files || [])])].filter(file => graph.files[file]);
     const texts = new Map();
     for (const file of files) { try { texts.set(file, await map.readSource(item.entry, file)); } catch { /* Left out. */ } }
+    await pause();
     const tree = callTree(graph, texts, files, workflow.entry_file, workflow.entry_symbol, { maxNodes: 400, maxDepth: 14 });
     const byId = new Map(tree.nodes.map(node => [node.id, node])), links: any = {};
+    await pause();
     // A step calls another step directly, or through helpers that are not steps.
     for (const node of tree.nodes) {
       const from = node.file + '#' + node.symbol;
@@ -1818,12 +1973,17 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       if (used.length) builtFrom[step.file + '#' + home.def.name] = used.slice(0, 8);
     }
     // What each class is made of and how data moves through it (shared cache with the notes).
+    await pause();
     const layers = (await classLayersFor(item, [...texts.keys()], texts)).layers;
     // The documents and data files its steps read and write (no AI).
+    await pause();
     let data = [];
-    try { data = partData({ steps, tree, texts, listFiles: () => listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }); } catch { /* The diagram shows without data. */ }
+    try { data = await partDataInPieces({ steps, tree, texts, listFiles: () => listProjectFiles(item.root, { skip: [...EXCLUDED_DIRS, PROJECT_DIR] }) }, pause); } catch { /* The diagram shows without data. */ }
     item.callLinks[workflowId] = { signature, links, builtFrom, layers, data, tree };
   }
+  // Kept until one of the files it was read from says something else: the texts come from a cache that
+  // looks at each file's size and times, so an unchanged file costs a look, not a parse.
+  const LOGIC_KEPT = 400;
   async function stepLogic(item: any, step: any, links: any, textOf: (file: string) => string | undefined) {
     const nodes = links.tree?.nodes || [];
     const root = nodes.find((node: any) => node.file === step.file && node.symbol === step.symbol && node.line === step.range?.[0]);
@@ -1832,30 +1992,30 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       file: node.file, symbol: node.symbol, line: node.line, description: node.doc,
     }));
     const related = [{ file: step.file, symbol: step.symbol, line: step.range?.[0] }, ...helpers];
+    const kept: Map<string, any> = item.stepLogic ||= new Map(), key = JSON.stringify(related), known = kept.get(key);
+    if (known && known.read.every(([file, text]: [string, string | undefined]) => textOf(file) === text)) return known.logic;
+    const read = new Map<string, string | undefined>();
+    const textNow = (file: string) => { if (!read.has(file)) read.set(file, textOf(file)); return read.get(file); };
     const settings = new Set<string>(), rules = new Map(), outcomes = [];
-    const trees = new Map();
+    let whole = true;
+    const trees: StepTrees<any> = item.stepTrees ||= new StepTrees();
     try {
       const indexer = item.indexer ||= new project.Indexer();
       for (const ref of related) {
         const grammar = ref.file.endsWith('.py') ? 'python' : /\.(?:[mc]?js|jsx)$/.test(ref.file) ? 'javascript' : /\.(?:[mc]?ts|tsx)$/.test(ref.file) ? 'tsx' : '';
         if (!grammar || !ref.line || (grammar !== 'python' && ref !== related[0])) continue;
-        if (!trees.has(ref.file)) {
-          const text = textOf(ref.file);
-          if (text) {
-            const { parser } = await indexer.language(grammar);
-            trees.set(ref.file, parser.parse(text));
-          } else trees.set(ref.file, undefined);
-        }
-        const tree = trees.get(ref.file);
-        if (!tree) continue;
+        const text = textNow(ref.file);
+        if (!text) continue;
+        const { parser } = await indexer.language(grammar);
+        const root = trees.root(ref.file, text, () => parser.parse(text));
+        if (!root) continue;
         if (grammar === 'python') {
-          const found = inspectPythonStep(tree.rootNode, ref.file, ref.symbol, ref.line);
+          const found = inspectPythonStep(root, ref.file, ref.symbol, ref.line);
           for (const setting of found.settings) settings.add(setting);
           for (const rule of found.rules) rules.set(rule.file + '#' + rule.symbol, rule);
-        } else outcomes.push(...inspectJavaScriptStep(tree.rootNode, ref.file, ref.symbol, ref.line));
+        } else outcomes.push(...inspectJavaScriptStep(root, ref.file, ref.symbol, ref.line));
       }
-    } catch { /* Map descriptions and resolved dependencies still work without a grammar. */ }
-    finally { for (const tree of trees.values()) tree?.delete(); }
+    } catch { whole = false; /* Map descriptions and resolved dependencies still work without a grammar. */ }
     const settingValues: Record<string, { file: string; value: number | boolean }> = {};
     // Show literal project settings where available. Runtime overrides and derived values
     // are deliberately left as references because the map has no active run context.
@@ -1863,7 +2023,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       const segments = step.file.split('/').slice(0, -1);
       for (let depth = segments.length; depth >= 0; depth--) {
         const file = [...segments.slice(0, depth), 'config.json'].join('/');
-        const text = textOf(file);
+        const text = textNow(file);
         if (!text || text.length > 256_000) continue;
         try {
           const config = JSON.parse(text);
@@ -1875,7 +2035,11 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         } catch { /* The closest parseable configuration containing the setting wins. */ }
       }
     }
-    return { helpers, settings: [...settings], settingValues, rules: [...rules.values()], outcomes };
+    const logic = { helpers, settings: [...settings], settingValues, rules: [...rules.values()], outcomes };
+    kept.delete(key);
+    if (whole) kept.set(key, { read: [...read], logic });
+    while (kept.size > LOGIC_KEPT) kept.delete(kept.keys().next().value as string);
+    return logic;
   }
   // What classes are made of, read from code (no AI), cached by the files' content:
   // the Your System tab and the Obsidian notes ask for the same files often.
@@ -2024,7 +2188,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
       onAgents?.(entry, value);
       return;
     }
-    if (layered() && typeof value?.type === 'string' && value.type.startsWith('map/')) { await mapRequest(item, value); return; }
+    if (layered() && typeof value?.type === 'string' && value.type.startsWith('map/')) { await (CLICKS.has(value.type.slice(4)) && value.ahead !== true ? answering(() => mapRequest(item, value)) : mapRequest(item, value)); return; }
     // Layered: opening the panel is the shell and the System layer, nothing more.
     if (layered() && value?.type === 'ready') { item.error = ''; postShell(item); await mapRequest(item, { type: 'map/system', req: 0, part: item.workflowId }); if (item.agents) postAgents(item); pageUp(item); return; }
     try {
@@ -2220,7 +2384,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
         await ui.openFile(file, { preview: true, column: map.sourceColumn?.(item.entry) });
         break;
       }
-      case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.updated ? '; ' + moved.updated + ' that held only Yamori’s own text are updated there in place' : '') + (moved.kept ? '; ' + moved.kept + ' with your text in both folders were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
+      case 'moveNotes': { const moved = moveNotes(item); item.notice = 'Moved ' + moved.copied + ' notes to ' + item.vault.dir + (moved.updated ? '; ' + moved.updated + ' that held only Yamori’s own text are updated there in place' : '') + (moved.joined ? '; ' + moved.joined + (moved.joined === 1 ? ' day’s log was' : ' days’ logs were') + ' joined with the one there' : '') + (moved.kept ? '; ' + moved.kept + ' with your text in both folders were kept side by side' : '') + '. The old folder was renamed, not deleted.'; sync(item); break; }
       case 'keepNotes': { const from = item.vaultMove?.from; item.keptNotes = from; item.vaultMove = undefined; sync(item); if (from) item.notice = 'Notes go to ' + item.vault.dir + ' from now on; ' + from + ' is left as it was.'; break; }
       case 'useVault': {
         const vaultPath = item.vaultSuggestion; if (!vaultPath) break;
@@ -2753,7 +2917,7 @@ function createStages({ ui, trust, watcher = fsWatcher, map, setting, gitOperati
     settingsChanged() { for (const item of projects.values()) { try { if (item.vault) { vaultFor(item); post(item); } } catch { /* Shown on the next post. */ } } },
     // An agent finished a run (MCP `done`): summarize once, now.
     agentDone(entry: any) { agentFinished(projectFor(entry)); },
-    dispose() { for (const item of projects.values()) { item.closed = true; item.highlightWork?.abort(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.touched?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); clearTimeout(item.vaultTimer); clearInterval(item.notesBeat); if (item.db) { if (item.vault) releaseNotes(item.db, item.vault.dir, item.notesLease); closeStageDb(item.db.file); } } projects.clear(); }
+    dispose() { for (const item of projects.values()) { item.closed = true; item.stepTrees?.clear(); item.highlightWork?.abort(); try { item.headWatch?.close(); } catch { /* Closing anyway. */ } try { item.touched?.close(); } catch { /* Closing anyway. */ } item.scheduler.dispose(); item.steerController?.abort(); for (const writing of item.walkthroughs?.values() || []) writing.abort(); item.doneWatch?.dispose(); item.vaultWatch?.dispose(); item.meetsDesk?.dispose(); clearTimeout(item.vaultTimer); clearInterval(item.notesBeat); if (item.db) { if (item.vault) releaseNotes(item.db, item.vault.dir, item.notesLease); closeStageDb(item.db.file); } } projects.clear(); }
   };
 }
 

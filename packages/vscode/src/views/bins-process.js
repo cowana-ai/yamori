@@ -8,16 +8,18 @@
 const { stepSearch } = require('yamori/internal/shared/text');
 const { markdownNodes } = require('./markdown');
 const { binGrid, fitRect } = require('./bins-group');
+const { createRuleWords } = require('./rule-words');
 
 function createBinsProcess({
   ago, aiPanel, announce, callWords, canvas, classParts, closeAi, closeAiCard, closeFile, currentBins, data,
   dockBranch, draw, drawAi, env, filesRoom, flowPanel, goPath, h, hasSheet, icon, isClass, isLeaf,
   jumpButton, layoutKids, linReads, methodsOf, nextSeq, openAi, place, placeFiles, plural,
-  readableHeight, richH, ROLE_LABEL, search, send, slotted, targetBin, ui
+  readableHeight, readyProcess, richH, ROLE_LABEL, search, send, showProcess, slotted, targetBin, ui
 }) {
   // --- a process: what a search runs along, stop by stop across the parts (map/flow). The
   // panel docks like Compare's; on the map the stops get their numbers, the rest steps back,
   // and the lines between the stops light up. Nothing here is written by a model.
+  const { checkedWords, guardLine, knownWords, ruleWords, short, split } = createRuleWords();
   const searchWords = stepSearch();
   const matchesWords = (text, words) => !!words?.length && searchWords.matches(text, words);
   const flowChain = flow => flow.hops.filter(hop => hop.role !== 'related').map(hop => hop.role === 'here' && hop.stageName ? hop.partName + ' · ' + hop.stageName : hop.partName).join(' → ');
@@ -81,7 +83,7 @@ function createBinsProcess({
     const shown = hop => flow.process || hop.role === 'here' || hop.role === 'related' ? hop.ai : hop.ai.filter(fits);
     const aiRow = (hop, item) => h('li', { class: 'bn-flow-ai' },
       h('div', {}, h('span', { class: 'bn-tag bn-flow-tag' }, item.output === 'image' ? 'AI · picture' : 'AI'), ' ', h('span', { class: 'bn-muted' }, hop.partName + ': '), jumpButton(item.file, item.line, '', item.step, { class: 'bn-link', title: item.file + ':' + item.line })),
-      item.models.length ? h('div', { class: 'bn-flow-model' }, ...modelWords(item.models), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Model chosen at run time'),
+      item.models.length ? h('div', { class: 'bn-flow-model' }, ...modelWords(item.models), item.likely ? h('span', { class: 'bn-muted', title: 'Matched by the names of the function and the setting, not read from the code' }, ' · likely') : undefined) : h('div', { class: 'bn-muted bn-flow-model' }, 'Which AI model answers depends on your setup'),
       item.prompts.length ? h('div', { class: 'bn-flow-model' }, 'Prompt ', ...item.prompts.slice(0, 2).flatMap((file, at) => [at ? ', ' : '', fileChip(file)])) : undefined);
     // The AI on this path at a glance: the calls with a model or a prompt first.
     const summary = flow.hops.flatMap(hop => shown(hop).filter(item => item.models.length || item.prompts.length).map(item => ({ hop, item })));
@@ -140,13 +142,17 @@ function createBinsProcess({
     const req = nextSeq();
     ui.ai.card = undefined;
     ui.ai.process = { root, req, open: new Set(), runs: new Set(), ...(back ? { back } : {}) };
+    const ahead = readyProcess?.(root);
     send('map/process', { req, ...root });
+    // Read before it was pressed: shown now, and once more if the code says something else by then.
+    if (ahead) { ui.ai.process.ahead = ahead; showProcess(ahead); }
     if (!ui.ai.open) openAi(); else { drawAi(); draw(); }
     aiPanel.querySelector?.('#bn-ai-heading')?.focus?.({ preventScroll: true });
     announce('Showing the whole process');
   }
   // A step the account points at: the calls holding it open, and it comes into view, lit.
-  function showProcessStep(id) {
+  // One that Flow only counts is shown in All details. `focus`: the keyboard goes with it.
+  function showProcessStep(id, focus) {
     const state = ui.ai.process;
     if (!state?.result?.process || !id) return;
     // Every call holding it opens: a lane un-shut, a helper's chip opened.
@@ -157,8 +163,11 @@ function createBinsProcess({
     for (const holder of holders) { state.shut.delete(holder); state.open.add(holder); }
     state.lit = id;
     drawAi();
-    const row = [...(aiPanel.querySelectorAll?.('[data-prid]') || [])].find(node => node.dataset?.prid === id);
+    const find = () => [...(aiPanel.querySelectorAll?.('[data-prid]') || [])].find(node => node.dataset?.prid === id);
+    let row = find();
+    if (!row && ui.ai.view !== 'all') { ui.ai.view = 'all'; drawAi(); row = find(); }
     row?.scrollIntoView?.({ block: 'center' });
+    if (focus) row?.querySelector?.('button')?.focus?.({ preventScroll: true });
   }
   // Where a function first appears in the process, by its key.
   function idOfKey(steps, parent, key) {
@@ -272,24 +281,26 @@ function createBinsProcess({
     if (models.length > shown.length) out.push(h('span', { class: 'bn-muted', title: models.slice(4).map(model => model.value).join(', ') }, ' +' + (models.length - shown.length) + ' more'));
     return out;
   }
+  // The rule as it is in the code: only All details says it.
+  const exactly = rule => (ui.ai.view === 'all' ? rule.text : undefined);
   function aiNodeEl(step, id, state, extras) {
-    const outOf = one => ({ id: one.id, output: one.output, json: one.json, usedBy: one.usedBy, answer: one.answer, writes: writesAfter(state.result?.process?.steps, one), retries: extras?.retry, guards: extras?.checks });
-    const model = step.models[0];
+    const outOf = one => ({ id: one.id, output: one.output, json: one.json, usedBy: one.usedBy, answer: one.answer, writes: writesAfter(state.result?.process?.steps, one), retries: extras?.retry, ...(extras?.checks?.length ? { guards: tag => guardEls(extras.checks, id, state, tag) } : {}) });
+    const model = step.models[0], asked = state.story?.asks?.[id];
     // With the picture, retries and checks are drawn in its "Out"; the helper it asks through stays here.
     const inPicture = step.got || step.lineage?.rows.length;
-    const badges = [...(inPicture ? [] : extras?.retry || []).map(rule => h('span', { class: 'bn-fl-badge retry', title: rule.text }, flowIcon('retry', 13), retryWords(rule))),
+    const badges = [...(inPicture ? [] : extras?.retry || []).map(rule => h('span', { class: 'bn-fl-badge retry', title: exactly(rule) }, flowIcon('retry', 13), retryWords(rule))),
       ...(extras?.via || []).map(call => h('button', { type: 'button', class: 'bn-fl-chip fn', data: { bins: 'processRoot', key: call.key }, title: (call.what || state.story?.names?.[call.key] || call.symbol) + ' · ' + callWords(call.counts || {}) + ' · start here' }, 'through ', h('code', {}, call.symbol), call.counts?.rules ? h('span', { class: 'bn-fl-mini rule' }, String(call.counts.rules)) : undefined)),
-      ...(inPicture ? [] : extras?.checks || []).map(rule => h('span', { class: 'bn-fl-badge check', title: rule.text }, flowIcon('check', 13), ...guardPlain(rule)))];
+      ...(inPicture || !extras?.checks?.length ? [] : guardEls(extras.checks, id, state, 'span'))];
     return h('li', nodeAttrs('ai', id, state), h('span', { class: 'bn-fl-dot' }, flowIcon('ai')),
       h('div', { class: 'bn-fl-body bn-fl-ai' },
-        h('div', { class: 'bn-fl-ai-head' }, h('span', { class: 'bn-fl-kicker' }, 'Asks AI'), h('b', { class: 'bn-fl-model', title: modelTitle(step.models) }, model ? modelNames(step.models) : 'a model chosen at run time'),
+        h('div', { class: 'bn-fl-ai-head' }, h('span', { class: 'bn-fl-kicker' }, 'Asks AI'), h('b', { class: 'bn-fl-model', title: model ? modelTitle(step.models) : OPEN_MODEL_WHY }, model ? modelNames(step.models) : OPEN_MODEL),
           step.json ? h('span', { class: 'bn-tag bn-flow-tag' }, 'JSON') : undefined, step.output === 'image' ? h('span', { class: 'bn-tag bn-flow-tag' }, 'picture') : undefined,
           model?.key ? (model.file ? jumpButton(model.file, model.line, '', model.key, { class: 'bn-link bn-fl-setting', title: 'The setting that names the model' + (step.likely ? ' (matched by name)' : '') }) : h('span', { class: 'bn-fl-setting' }, model.key)) : undefined),
-        step.does ? h('div', { class: 'bn-fl-sub' }, step.does) : undefined,
+        asked?.about ? h('p', { class: 'bn-fl-why' }, asked.about, ' ', h('span', { class: 'bn-pr-ai-mark', title: 'Written by your AI CLI from the code', 'aria-label': ', written by AI' }, 'AI')) : step.does ? h('div', { class: 'bn-fl-sub' }, step.does) : undefined,
         step.got || step.lineage?.rows.length ? lineageEl(step.lineage, step.models, true, outOf(step), step.got, step.id)
           : step.traced ? tracedEl(step.traced)
           : step.prompts.length ? h('div', { class: 'bn-fl-pages', 'aria-label': 'What it is told' }, step.prompts.map(piece => pageEl(piece, step.id)))
-          : h('div', { class: 'bn-muted' }, 'Its prompt is built while it runs, and no run saved a copy.'),
+          : h('div', { class: 'bn-muted' }, 'Its question is put together fresh each time, and no past run saved a copy to show.'),
         step.inputs.length && !step.got && !step.traced && !step.lineage?.rows.length ? h('div', { class: 'bn-fl-pasted' }, h('span', { class: 'bn-fl-label' }, 'Pasted in'), ...step.inputs.map(file => h('button', { type: 'button', class: 'bn-fl-chip doc', data: { bins: 'assetOpen', file }, title: 'Read ' + file }, flowIcon('file', 12), file.split('/').pop()))) : undefined,
         badges.length ? h('div', { class: 'bn-fl-badges', 'aria-label': 'On its answer' }, badges) : undefined,
         h('button', { type: 'button', class: 'bn-link bn-fl-open', data: { bins: 'logicAi', id: step.id } }, 'Open everything it is told')),
@@ -445,7 +456,7 @@ function createBinsProcess({
       after.only === 'in' ? undefined : h('div', { class: 'bn-lin-model' },
         h('span', { class: 'bn-lin-model-icon' }, flowIcon('ai', 20)),
         h('div', { class: 'bn-lin-model-text' }, h('span', { class: 'bn-lin-step' }, models?.length > 1 ? 'Models' : 'Model'),
-          h('b', { title: modelTitle(models || []) }, model ? modelNames(models) : 'a model chosen while it runs'),
+          h('b', { title: model ? modelTitle(models) : OPEN_MODEL_WHY }, model ? modelNames(models) : OPEN_MODEL),
           h('span', { class: 'bn-muted' }, (unused ? 'reads the ' + plural(parts - unused, 'part') + ' in its text' : parts === 1 ? 'reads the part above' : 'reads all ' + plural(parts, 'part') + ' above') + (!got && view.unresolved ? ' · ' + plural(view.unresolved, 'value') + ' not followed' : '')))),
       ...(after.only === 'in' ? [] : [h('div', { class: 'bn-lin-down', 'aria-hidden': 'true' }, '↓'), ...outStage(after)]));
   }
@@ -503,11 +514,40 @@ function createBinsProcess({
   // What comes back, in plain words: the answer itself as a card under the model, then where it goes
   // (the AI calls that take it, the files it is saved to), then what happens if it goes wrong.
   const OUT_ICON = { image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9.5a1.5 1.5 0 1 0 0-.01', json: 'M8 4c-2 0-3 1-3 3v2c0 1.5-1 2.5-2 3 1 .5 2 1.5 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1.5 1 2.5 2 3-1 .5-2 1.5-2 3v2c0 2-1 3-3 3', text: FLOW_ICON.helper };
-  // "Rejects when round is 1: "The plan stayed broken: [value]"" → Stops with "The plan stayed broken: …".
-  function guardPlain(rule) {
-    const quoted = /:\s*"(.*)"\s*$/.exec(rule.text);
-    if (quoted) return ['Stops with an error: ', h('q', { class: 'bn-fl-quote' }, clipText(quoted[1].replace(/\[[^\]]*\]/g, '…'), 80))];
-    return ['Stops when ' + clipText(rule.text.replace(/^(Rejects|Stops) when\s*/i, ''), 90)];
+  // The checks on an AI call's answer, no two saying the same: each that has words of its own (the AI CLI's
+  // label, its message, its cases) is a line; the small ones are one, "3 limit checks", that opens to say what
+  // each looks at, against which number, and where it is.
+  function guardGroups(rules, idOf, state) {
+    const lines = new Map(), rest = [];
+    for (const rule of rules) {
+      const told = state?.story?.rules?.[idOf(rule)];
+      if (!told?.label && !ruleWords(rule)) { rest.push(rule); continue; }
+      const { lead, quote } = told?.label ? { lead: told.label } : guardLine(rule), key = lead + (quote || '');
+      if (lines.has(key)) lines.get(key).rules.push(rule); else lines.set(key, { lead, quote, about: told?.label ? told.about : undefined, rules: [rule] });
+    }
+    // One small check that can be said needs no opening.
+    if (rest.length === 1 && checkedWords(rest[0])) { const { lead } = guardLine(rest[0]); lines.set(lead, { lead, rules: rest.splice(0) }); }
+    return { lines: [...lines.values()], rest };
+  }
+  function guardEls(rules, id, state, tag) {
+    const parent = id.slice(0, Math.max(0, id.lastIndexOf('|'))), { lines, rest } = guardGroups(rules, rule => stepIdOf(parent, rule), state), open = !!state.guardsOpen?.has(id);
+    const hint = (one, exact) => [one.about, exact].filter(Boolean).join('\n\n') || undefined;
+    const said = lines.map(one => h(tag, { class: 'bn-fl-badge check', title: hint(one, one.rules.map(exactly).filter(Boolean).join('\n')) }, flowIcon('check', 13), h('span', {}, one.lead, one.quote ? h('q', { class: 'bn-fl-quote' }, one.quote) : undefined, one.rules.length > 1 ? h('span', { class: 'bn-muted' }, ' · in ' + one.rules.length + ' places') : undefined)));
+    if (!rest.length) return said;
+    const word = (lines.length ? 'more ' : '') + (rest.every(rule => rule.rule === 'limit') ? 'limit check' : 'check'), list = 'bn-guards-' + id.replace(/[^\w-]/g, '_');
+    const row = rule => { const seen = checkedWords(rule), known = knownWords(rule), words = seen ? seen.what.charAt(0).toUpperCase() + seen.what.slice(1) + (seen.line ? '; the limit is ' + seen.line : '') + '.' : known.length ? 'Set in the code: ' + known.join(', ') + '.' : 'No plain words for this one yet.'; return h('li', {}, h('span', {}, words), ' ', ui.ai.view === 'all' ? h('code', { class: 'bn-muted' }, clipText(rule.text, 140)) : undefined, ' ', jumpButton(rule.file, rule.line, rule.end || '', 'line ' + rule.line, { class: 'bn-link', title: 'Open it in ' + rule.file })); };
+    return [...said, h(tag, { class: 'bn-fl-guards' },
+      h('button', { type: 'button', class: 'bn-fl-badge check', data: { bins: 'guardsOpen', id }, 'aria-expanded': String(open), 'aria-controls': open ? list : undefined, title: open ? 'Fold them' : 'What each one looks at' }, flowIcon('check', 13), plural(rest.length, word), flowIcon('more', 11)),
+      open ? h('div', { class: 'bn-fl-guard-list', id: list }, h('p', { class: 'bn-muted' }, 'Small safety checks: they stop or trim things before the program goes on.'), h('ul', {}, rest.map(row))) : undefined)];
+  }
+  // What an AI call is asked for: the AI CLI's words, else what the code names its answer.
+  const anAnswer = (name, step) => (name ? (/s$/.test(name) && !/ss$/.test(name) ? name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name) : step.output === 'image' ? 'a picture' : step.json ? 'data it can work with' : 'some text');
+  // Which model answers is not in the code when a setting or the caller picks it: said so, nothing guessed.
+  const OPEN_MODEL = 'the AI model your setup picks', OPEN_MODEL_WHY = 'The code doesn’t name one model here: which one answers depends on how the program is set up.';
+  // A function in plain words: the map's; a comment in the code only until the AI CLI has said it plainly.
+  function wordsFor(step, state) {
+    const told = state.story?.names?.[step.key];
+    return step.what && !(step.doc && told) ? { text: step.what } : told ? { text: told, byAi: true } : undefined;
   }
   function retryPlain(rule) {
     const count = (/· up to (.+)$/.exec(retryWords(rule)) || [])[1];
@@ -542,7 +582,7 @@ function createBinsProcess({
           h('span', { class: 'bn-lin-goes-to' }, h(file ? 'button' : 'span', { ...(file ? { type: 'button', data: { bins: 'assetOpen', file }, title: 'Read ' + file } : { title: item.pattern + ' (named while it runs)' }), class: 'bn-fl-chip bn-lin-chip k-file' }, flowIcon('file', 12), h('span', { class: 'bn-lin-name' }, name)),
             file ? h('span', { class: 'bn-muted' }, ago(item.latest.at)) : undefined));
       })];
-    const wrong = [...(after.retries || []).map(rule => h('li', {}, flowIcon('retry', 13), h('span', {}, retryPlain(rule)))), ...(after.guards || []).map(rule => h('li', {}, flowIcon('check', 13), h('span', {}, ...guardPlain(rule))))];
+    const wrong = [...(after.retries || []).map(rule => h('li', {}, flowIcon('retry', 13), h('span', {}, retryPlain(rule)))), ...(after.guards?.('li') || [])];
     const answer = after.answer, last = answer?.last;
     // "Text" says little: Markdown when its prompt asks for it.
     const shaped = kind === 'text' && answer?.asked?.some(one => /markdown/i.test(one)) ? 'Markdown text' : what;
@@ -613,13 +653,13 @@ function createBinsProcess({
     return h('li', { class: 'bn-fl-node k-helpers' }, h('span', { class: 'bn-fl-dot' }, flowIcon('helper')),
       h('div', { class: 'bn-fl-body' },
         h('div', { class: 'bn-fl-chips' }, h('span', { class: 'bn-fl-label' }, list.length > 1 ? 'Prepares with' : 'Then'), ...list.map(({ step, id }) => {
-          const words = step.what || state.story?.names?.[step.key];
+          const words = wordsFor(step, state)?.text;
           const made = step.makes ? madeBy(step.key, state.result?.process?.steps).length : 0;
           return h('button', { type: 'button', class: 'bn-fl-chip fn' + (state.open.has(id) ? ' on' : '') + (state.lit === id ? ' lit' : ''), data: { bins: 'processToggle', id, prid: id }, 'aria-expanded': String(state.open.has(id)), title: (words ? words + ' · ' : '') + (step.makes ? 'makes a piece of text' + (made ? ', ' + plural(made, 'part') + ' of the last prompts' : '') + ' · ' : '') + callWords(step.counts || {}) + (step.seen ? ' · shown above' : '') },
             step.makes ? flowIcon('file', 12) : undefined, h('code', {}, step.symbol), made ? h('span', { class: 'bn-fl-mini made' }, '×' + made) : undefined, step.counts?.rules ? h('span', { class: 'bn-fl-mini rule' }, String(step.counts.rules)) : undefined);
         })),
         open.map(({ step, id }) => h('div', { class: 'bn-fl-helper' },
-          h('div', { class: 'bn-fl-helper-head' }, h('code', {}, step.symbol), step.what || state.story?.names?.[step.key] ? h('span', { class: 'bn-fl-sub' + (step.what ? '' : ' by-ai') }, step.what || state.story.names[step.key], step.what ? undefined : h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
+          h('div', { class: 'bn-fl-helper-head' }, h('code', {}, step.symbol), (said => said ? h('span', { class: 'bn-fl-sub' + (said.byAi ? ' by-ai' : '') }, said.text, !said.byAi ? undefined : h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined)(wordsFor(step, state)),
             h('button', { type: 'button', class: 'bn-link bn-fl-follow', data: { bins: 'processRoot', key: step.key }, title: 'Start from ' + step.symbol }, flowIcon('follow', 13), 'Start here')),
           step.makes ? makesEl(step, madeBy(step.key, state.result?.process?.steps)) : undefined,
           step.steps?.length ? flowList(step.steps, id, state, depth + 1) : step.makes ? undefined : h('div', { class: 'bn-muted' }, step.seen ? 'Shown above.' : 'Goes deeper: start here to follow it.')))));
@@ -642,35 +682,50 @@ function createBinsProcess({
     });
     return { extras, owned };
   }
-  // A choice that only moves values around (sets x, returns y, calls z) is plumbing, not a turn in
-  // the flow: Flow counts it on its call; All details shows it.
-  const plumbing = step => step.kind === 'rule' && step.rule === 'choice' && (step.cases || []).every(one => /^(sets|returns|calls|appends?|adds?|keeps?|empty|nothing|none|null)\b/i.test(String(one.outcome).trim()) || /`|\(/.test(String(one.when)));
+  // What a rule says in Flow: the few words the AI CLI gave it (process-story.ts), else what can be said
+  // of it without code (rule-words.js). Undefined: a small check, counted here and shown in All details.
+  function said(step, id, state) {
+    const own = ruleWords(step), told = state.story?.rules?.[id];
+    if (told && !told.label && !own?.message) return undefined;
+    return told?.label ? { ...own, label: told.label, about: told.about, byAi: true } : own;
+  }
+  const isSmall = (step, id, state) => step.kind === 'rule' && step.rule !== 'retry' && !eachOf(step) && !said(step, id, state);
   // "Runs one for each of parts at the same time": a mark on the call it runs, not a row of its own.
   const eachOf = step => (step.kind === 'rule' && step.rule === 'parallel' ? /^Runs\s+(\S+)\s+for each of\s+(.+?)(\s+at the same time)?$/i.exec(step.text) : null);
-  function chartList(steps, parent, state) {
+  // A call worth a place of its own: one on the way to an AI call or a model; where there are none, one with
+  // a decision in it that can be said.
+  const leads = (step, id, state) => {
+    const all = state.result?.process?.counts;
+    if (step.counts?.ai || step.counts?.ml) return true;
+    if (all?.ai || all?.ml || !step.counts?.rules || step.seen) return false;
+    return (step.steps || []).some(one => (one.kind === 'rule' ? one.rule !== 'retry' && !isSmall(one, stepIdOf(id, one), state) : one.kind === 'call' && leads(one, stepIdOf(id, one), state)));
+  };
+  // `inside`: what the call holding these steps is for.
+  function chartList(steps, parent, state, inside) {
     const { extras, owned } = aiExtras(steps);
     const items = [];
     let helpers = 0, small = 0;
     const loops = new Map();
     for (const step of steps) { const found = eachOf(step); if (found && steps.some(one => one.kind === 'call' && one.symbol === found[1])) { loops.set(found[1], { over: found[2], together: !!found[3] }); owned.add(step); } }
+    // What guards an AI call's answer is on its row; a limit there that says nothing is a small check.
+    for (const { checks } of extras.values()) small += checks.filter(one => isSmall(one, stepIdOf(parent, one), state)).length;
     for (const step of steps) {
       if (owned.has(step) || step.kind === 'read') continue;
       const id = stepIdOf(parent, step);
       if (step.kind === 'call') {
-        if (!(step.counts?.ai || step.counts?.ml)) { helpers++; continue; }
+        if (!leads(step, id, state)) { helpers++; continue; }
         const loop = loops.get(step.symbol);
         items.push(step.seen || !step.steps?.length ? chartNode('seen', step, id, state, undefined, loop) : chartGroup(step, id, state, loop));
         continue;
       }
       if (step.kind === 'rule' && step.rule === 'retry') continue;
-      if (plumbing(step)) { small++; continue; }
-      const kind = step.kind !== 'rule' ? step.kind : step.rule === 'table' || step.rule === 'choice' ? 'decide' : step.rule === 'parallel' ? 'parallel' : 'check';
-      items.push(chartNode(kind, step, id, state, extras.get(step)));
+      if (isSmall(step, id, state)) { small++; continue; }
+      const kind = step.kind !== 'rule' ? step.kind : step.rule === 'parallel' ? 'parallel' : step.rule === 'check' ? 'check' : 'decide';
+      items.push(chartNode(kind, step, id, state, extras.get(step), undefined, inside));
     }
     if (helpers && !items.length) items.push(h('li', { class: 'bn-ch-item k-quiet' }, h('span', { class: 'bn-muted' }, plural(helpers, 'helper') + ' that only prepare things')));
-    const list = h('ol', { class: 'bn-ch-list' }, items);
-    list.small = small;
-    return list;
+    if (small) items.push(h('li', { class: 'bn-ch-item k-quiet' }, h('button', { type: 'button', class: 'bn-link bn-ch-small', data: { bins: 'flowView', view: 'all', id: parent }, title: 'Technical details: a missing value, a list’s length, a counter. See them in All details' }, '+' + plural(small, 'small check'))));
+    return h('ol', { class: 'bn-ch-list' }, items);
   }
   const loopMark = loop => (loop ? h('span', { class: 'bn-ch-badge loop', title: 'It runs once for each of ' + loop.over + (loop.together ? ', all at the same time' : '') }, flowIcon('parallel', 11), 'for each of ' + clipText(loop.over, 24) + (loop.together ? ', at once' : '')) : undefined);
   function chartGroup(step, id, state, loop) {
@@ -678,7 +733,7 @@ function createBinsProcess({
     const chain = [step];
     let at = step, inner = id;
     for (let guard = 0; guard < 4; guard++) {
-      const kids = (at.steps || []).filter(one => one.kind !== 'read' && !(one.kind === 'call' && !(one.counts?.ai || one.counts?.ml)) && !plumbing(one) && !eachOf(one));
+      const kids = (at.steps || []).filter(one => one.kind !== 'read' && !(one.kind === 'call' && !leads(one, stepIdOf(inner, one), state)) && !eachOf(one) && !isSmall(one, stepIdOf(inner, one), state));
       const only = kids.length === 1 && kids[0].kind === 'call' && !kids[0].seen && kids[0].steps?.length ? kids[0] : undefined;
       if (!only) break;
       // Run once for each of something: the merged header says so.
@@ -688,45 +743,61 @@ function createBinsProcess({
       chain.push(only);
       at = only;
     }
-    const last = chain.at(-1), shut = !!state.chartShut?.has(id), words = last.what || state.story?.names?.[last.key] || step.what;
-    const body = shut ? undefined : chartList(last.steps, inner, state);
+    const last = chain.at(-1), shut = !!state.chartShut?.has(id), words = wordsFor(last, state)?.text || wordsFor(step, state)?.text;
+    const body = shut ? undefined : chartList(last.steps, inner, state, words || split(last.symbol));
     return h('li', { class: 'bn-ch-item k-group', data: { prid: id } },
       h('div', { class: 'bn-ch-group' + (shut ? ' shut' : '') },
         h('button', { type: 'button', class: 'bn-ch-group-head', data: { bins: 'chartShut', id }, 'aria-expanded': String(!shut), title: (shut ? 'Open ' : 'Fold ') + chain.map(one => one.symbol).join(' › ') },
           h('span', { class: 'bn-ch-fold', 'aria-hidden': 'true' }, flowIcon('more', 12)),
           ...chain.flatMap((one, index) => [index ? h('span', { class: 'bn-muted', 'aria-hidden': 'true' }, '›') : undefined, h('code', { class: index < chain.length - 1 ? 'bn-muted' : '' }, one.symbol)]),
           words ? h('span', { class: 'bn-ch-what' }, clipText(words, 80)) : undefined, loopMark(loop),
-          step.counts?.ai ? h('span', { class: 'bn-fl-mini ai' }, 'AI ' + step.counts.ai) : undefined,
-          body?.small ? h('span', { class: 'bn-muted bn-ch-small', title: 'Choices that only move values around: see All details' }, '+' + plural(body.small, 'small choice')) : undefined),
+          step.counts?.ai ? h('span', { class: 'bn-fl-mini ai' }, 'AI ' + step.counts.ai) : undefined),
         body));
   }
-  function chartNode(kind, step, id, state, extras, loop) {
-    const open = state.flowOpen === id;
+  // A rule opened in Flow, still in plain words: which one it is and what comes of each case, with the real
+  // values behind its names. What only the code can say is not made up: it is a press away, as the exact rule.
+  function plainRule(step, id, state, words, inside) {
+    const known = knownWords(step), prompt = one => state.prompts?.get(String(one.raw).replace(/["'`]/g, '').toLowerCase().replace(/\.[^.]+$/, ''));
+    const outcome = one => { const file = prompt(one); return file ? h('button', { type: 'button', class: 'bn-fl-chip doc', data: { bins: 'assetOpen', file }, title: 'Read ' + file }, flowIcon('file', 12), one.outcome) : one.outcome; };
+    const branches = words.branches || [], nothing = !words.about && !words.message && !branches.length && !known.length;
+    return h('div', { class: 'bn-ch-detail bn-ch-plain', id: detailId(id), role: 'group', 'aria-label': words.label },
+      words.about ? h('p', {}, words.about, ' ', h('span', { class: 'bn-pr-ai-mark', title: 'Written by your AI CLI from the rule in the code', 'aria-label': ', written by AI' }, 'AI')) : undefined,
+      words.message ? h('p', {}, 'It stops with this message: ', h('q', { class: 'bn-fl-quote' }, words.message)) : undefined,
+      branches.length ? h('ul', { class: 'bn-ch-cases' }, branches.map(one => h('li', {}, h('span', { class: 'when' }, one.when), h('span', { 'aria-hidden': 'true' }, '→'), h('span', { class: 'then' }, outcome(one)))), words.more > 0 ? h('li', { class: 'bn-muted' }, '+' + plural(words.more, 'more case') + ' in the exact rule') : undefined) : undefined,
+      known.length ? h('p', {}, 'Set in the code: ' + known.join(', ') + '.') : undefined,
+      nothing ? h('p', { class: 'bn-muted' }, 'Which one, and when, is only in the code so far.') : undefined,
+      inside ? h('p', { class: 'bn-muted' }, 'Part of: ' + short(inside, 90)) : undefined,
+      h('p', { class: 'bn-ch-deeper' }, h('button', { type: 'button', class: 'bn-link', data: { bins: 'flowView', view: 'all', id } }, 'See the exact rule'), jumpButton(step.file, step.line, step.end || '', step.file.split('/').pop() + ':' + step.line, { class: 'bn-link', title: 'Open its line in the editor' })));
+  }
+  const detailId = id => 'bn-ch-detail-' + id.replace(/[^\w-]/g, '_');
+  function chartNode(kind, step, id, state, extras, loop, inside) {
+    const open = state.flowOpen === id, words = step.kind === 'rule' ? said(step, id, state) : undefined;
     const label = [];
     let icon_ = kind;
     if (kind === 'ai') {
-      const many = step.models?.length > 1, model = step.models?.[0], name = step.answer?.name, parts = step.got?.blocks?.length || step.lineage?.rows?.length;
-      label.push(h('b', { class: 'bn-ch-model', title: modelTitle(step.models || []) }, many ? step.models.length + ' models' : model ? modelName(model.value) : 'a model'),
-        h('span', { class: 'bn-ch-makes' }, many ? ' make ' : ' makes ', h('b', {}, name ? (/s$/.test(name) && !/ss$/.test(name) ? name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name) : step.output === 'image' ? 'a picture' : step.json ? 'JSON' : 'text')),
-        parts ? h('span', { class: 'bn-muted' }, ' · from ' + plural(parts, 'part')) : undefined,
-        extras?.retry?.length ? h('span', { class: 'bn-ch-badge', title: extras.retry.map(rule => rule.text).join('\n') }, flowIcon('retry', 11), 'retries') : undefined,
-        extras?.checks?.length ? h('span', { class: 'bn-ch-badge', title: extras.checks.map(rule => rule.text).join('\n') }, flowIcon('check', 11), plural(extras.checks.length, 'check')) : undefined);
-    } else if (kind === 'decide') {
-      const head = step.cases?.length && step.text.includes(': ') ? step.text.slice(0, step.text.indexOf(': ')) : step.text;
-      label.push(h('span', {}, clipText(head, 70)));
-      if (step.cases?.length) label.push(h('span', { class: 'bn-ch-fork' }, step.cases.slice(0, 3).map(one => h('span', { class: 'bn-ch-branch' }, clipText(one.when, 18), ' → ', clipText(String(one.outcome).replace(/["'`]/g, ''), 22))), step.cases.length > 3 ? h('span', { class: 'bn-muted' }, '+' + (step.cases.length - 3)) : undefined));
-    } else if (kind === 'check') label.push(h('span', {}, ...guardPlain(step)));
-    else if (kind === 'parallel') { icon_ = 'parallel'; label.push(h('span', {}, clipText(step.text, 90))); }
+      const checks = (extras?.checks || []).map(rule => said(rule, stepIdOf(id.slice(0, id.lastIndexOf('|')), rule), state)).filter(Boolean);
+      const many = step.models?.length > 1, model = step.models?.[0], parts = step.got?.blocks?.length || step.lineage?.rows?.length, asked = state.story?.asks?.[id];
+      // What it is asked for first; which model answers, and from how much, after it.
+      label.push(h('span', { class: 'bn-ch-asks' }, ...(asked ? ['Asks AI to ', h('b', {}, asked.label)] : ['Asks AI for ', h('b', {}, anAnswer(step.answer?.name, step))])),
+        model ? h('span', { class: 'bn-muted' }, ' · ') : undefined, model ? h('span', { class: 'bn-ch-model', title: modelTitle(step.models) }, many ? 'asks ' + step.models.length + ' models' : modelName(model.value)) : undefined,
+        parts ? h('span', { class: 'bn-muted' }, ' · sent ' + plural(parts, 'part')) : undefined,
+        extras?.retry?.length ? h('span', { class: 'bn-ch-badge', title: retryPlain(extras.retry[0]) }, flowIcon('retry', 11), 'retries') : undefined,
+        checks.length ? h('span', { class: 'bn-ch-badge', title: checks.map(one => one.label).join('\n') }, flowIcon('check', 11), plural(checks.length, 'check')) : undefined);
+    } else if (words) {
+      if (kind === 'parallel') icon_ = 'parallel';
+      const cases = (words.branches || []).filter(one => !one.same), shown = words.byAi && step.rule !== 'table' ? [] : cases.filter(one => (one.when + one.outcome).length <= 40).slice(0, 3);
+      label.push(h('span', {}, words.label));
+      if (shown.length) label.push(h('span', { class: 'bn-ch-fork' }, shown.map(one => h('span', { class: 'bn-ch-branch' }, one.when, ' → ', one.outcome))));
+    }
     else if (kind === 'write') { icon_ = 'file'; label.push(h('span', {}, 'saves ', h('b', {}, (step.latest?.file || step.pattern).split('/').pop()))); }
     else if (kind === 'ml') label.push(h('span', {}, clipText(step.text, 90)));
     else if (kind === 'seen') { icon_ = 'follow'; label.push(h('code', {}, step.symbol), loopMark(loop), h('span', { class: 'bn-muted' }, ' · shown above')); }
     const iconName = { ai: 'ai', decide: 'decide', check: 'check', parallel: 'parallel', file: 'file', ml: 'ml', follow: 'follow' }[icon_] || 'helper';
     return h('li', { class: 'bn-ch-item k-' + kind + (open ? ' open' : ''), data: { prid: id } },
-      h('button', { type: 'button', class: 'bn-ch-node k-' + kind + (state.lit === id ? ' lit' : ''), data: { bins: kind === 'seen' ? 'processKey' : 'flowPick', id, key: step.key || '' }, 'aria-expanded': kind === 'seen' ? undefined : String(open), title: (step.does || step.what || step.text || '') + (kind === 'seen' ? '' : ' · ' + (open ? 'fold' : 'open') + ' its detail') },
+      h('button', { type: 'button', class: 'bn-ch-node k-' + kind + (state.lit === id ? ' lit' : ''), data: { bins: kind === 'seen' ? 'processKey' : 'flowPick', id, key: step.key || '' }, 'aria-expanded': kind === 'seen' ? undefined : String(open), 'aria-controls': words && open ? detailId(id) : undefined, title: words ? (open ? 'Fold it' : 'What it means, and what happens in each case') : (step.does || step.what || step.text || '') + (kind === 'seen' ? '' : ' · ' + (open ? 'fold' : 'open') + ' its detail') },
         h('span', { class: 'bn-ch-icon' }, flowIcon(iconName, 14)), h('span', { class: 'bn-ch-label' }, ...label),
-        h('span', { class: 'bn-ch-line' }, String(step.line || ''))),
-      open ? h('div', { class: 'bn-ch-detail' }, kind === 'decide' ? h('ol', { class: 'bn-fl-list' }, decisionEl(step, id, state, state.prompts))
-        : kind === 'ai' || kind === 'ml' || kind === 'check' || kind === 'parallel' ? h('ol', { class: 'bn-fl-list' }, flowNodeEl(step, id, state, 1, extras))
+        words ? h('span', { class: 'bn-ch-open', 'aria-hidden': 'true' }, flowIcon('more', 12)) : h('span', { class: 'bn-ch-line' }, String(step.line || ''))),
+      open ? words ? plainRule(step, id, state, words, inside) : h('div', { class: 'bn-ch-detail' }, kind === 'ai' || kind === 'ml' ? h('ol', { class: 'bn-fl-list' }, flowNodeEl(step, id, state, 1, extras))
         : h('p', { class: 'bn-muted' }, jumpButton(step.file, step.line, '', 'Open its line in the code', { class: 'bn-link' }))) : undefined);
   }
   function flowList(steps, parent, state, depth) {
@@ -767,18 +838,20 @@ function createBinsProcess({
       return h('li', nodeAttrs(kind, id, state), h('span', { class: 'bn-fl-dot' }, flowIcon(kind)), h('div', { class: 'bn-fl-body' }, h('div', { class: 'bn-fl-title' }, ...guardWords(step))), lineEl(step));
     }
     // A call on the way to an AI call or a model: a lane with what happens inside it.
-    const words = step.what || state.story?.names?.[step.key];
+    const words = wordsFor(step, state);
     const shut = state.shut.has(id) || !step.steps;
     return h('li', nodeAttrs('lane', id, state, shut ? ' shut' : ''),
       h('div', { class: 'bn-fl-lane-head' },
         step.steps ? h('button', { type: 'button', class: 'bn-fl-fold', data: { bins: 'processShut', id }, 'aria-expanded': String(!shut), 'aria-label': (shut ? 'Open ' : 'Close ') + step.symbol }, flowIcon('more', 14)) : undefined,
-        h('code', {}, step.symbol), words ? h('span', { class: 'bn-fl-lane-what' + (step.what ? '' : ' by-ai') }, words, step.what ? undefined : h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
+        h('code', {}, step.symbol), words ? h('span', { class: 'bn-fl-lane-what' + (words.byAi ? ' by-ai' : '') }, words.text, !words.byAi ? undefined : h('span', { class: 'bn-pr-ai-mark', 'aria-label': ', written by AI' }, 'AI')) : undefined,
         step.counts?.ai ? h('span', { class: 'bn-fl-mini ai' }, 'AI ' + step.counts.ai) : undefined,
         step.seen ? h('span', { class: 'bn-muted' }, 'shown above') : undefined,
         h('button', { type: 'button', class: 'bn-link bn-fl-follow', data: { bins: 'processRoot', key: step.key }, title: 'Start from ' + step.symbol }, flowIcon('follow', 13), step.more ? 'Goes deeper: start here' : 'Start here'),
         lineEl(step)),
       shut ? undefined : flowList(step.steps, id, state, depth + 1));
   }
+  // The map's words for the whole process; else the AI CLI's; else the comment in the code, or its name.
+  const titleOf = (it, state) => (it.what && !it.doc ? it.what : state.story?.title || it.what || it.symbol);
   function processNodes(close) {
     const state = ui.ai.process, result = state.result, it = result?.process;
     const bar = h('div', { class: 'bn-ai-cardbar' }, h('button', { type: 'button', class: 'bn-link bn-ai-back', data: { bins: 'aiBack' } }, backWords()), close);
@@ -788,7 +861,7 @@ function createBinsProcess({
     const keys = it.part ? ['job:' + it.part, ...(it.stage ? ['stage:' + it.stage] : [])] : [];
     const counts = it.counts || {};
     const head = h('div', { class: 'bn-asset-head bn-fl-head' },
-      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'How it works'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, it.what || it.symbol),
+      h('div', { class: 'bn-asset-title' }, h('span', { class: 'bn-kicker' }, 'How it works'), h('h3', { id: 'bn-ai-heading', tabindex: '-1' }, titleOf(it, state)),
         h('div', { class: 'bn-muted bn-ai-where' }, (it.partName || '') + (it.stageName ? ' › ' + it.stageName : '') + (it.partName ? ' · ' : ''), jumpButton(it.file, it.line, it.end, it.symbol, { class: 'bn-link', title: it.file + ':' + it.line }))),
       keys.length ? h('button', { type: 'button', class: 'bn-btn sm', data: { bins: 'flowGo', path: JSON.stringify(keys) } }, 'Show on the map') : undefined);
     // The account: its first sentence leads; the rest, each pointing at its steps, on request.
@@ -821,7 +894,8 @@ function createBinsProcess({
     const body = !it.steps.length ? h('p', { class: 'bn-muted' }, 'Nothing to follow inside it.')
       : detailed ? h('section', { class: 'bn-fl', 'aria-label': 'Step by step' }, flowList(it.steps, '', state, 1),
         it.cut ? h('p', { class: 'bn-muted' }, 'Shortened here: it goes on. Start from a step to follow it further.') : undefined)
-      : h('section', { class: 'bn-ch', 'aria-label': 'The flow, in order' }, chartList(it.steps, '', state),
+      : h('section', { class: 'bn-ch', 'aria-label': 'The flow, in order' }, chartList(it.steps, '', state, it.what || state.story?.title ? titleOf(it, state) : split(it.symbol)),
+        Object.values(state.story?.rules || {}).some(one => one.label) ? h('p', { class: 'bn-muted bn-ch-by' }, 'Short labels are written by your AI CLI from the code. Open one to see what it means.') : undefined,
         it.cut ? h('p', { class: 'bn-muted' }, 'Shortened here: it goes on. Start from a step to follow it further.') : undefined);
     return [bar, head, story, stats, starts, uses, views, body, leaves];
   }

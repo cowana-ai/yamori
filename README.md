@@ -101,11 +101,14 @@ directly through eight MCP tools (`find`, `explain_file`, `list_stages`,
 
 - **One map, everywhere.** VS Code and the browser show the same screen. The older
   file reader, project guide and Plan panels are gone from VS Code.
-- **See who is working, and where.** With agents on several features at once, one
-  line above the map says who is on each and whether they are still working. Click
-  a feature for the facts of its change: each part, what a step did and what it
-  does now, one click from its place on the map. Click a part two of them are
-  changing to see what each makes it do and whether git can merge them.
+- **See what each agent is changing.** The map is quiet at first: each part, and
+  what it does in one line. With agents on several jobs at once, press a job and
+  the parts it changes light up; press a part to read Before, After and How it
+  runs, in plain words. When two jobs meet, even in different files and when git
+  can merge them, the gecko says what would go wrong ("The receipt is wrong. A $5
+  order would print as $500."), and when git cannot join two jobs it says so before
+  you press anything. You can send either to an agent open in Orca, in words you
+  can change.
   [Who is working](docs/stages.md#see-who-is-working-and-where)
 - **Every AI call, explained.** Search the map for an AI call or a machine-learning
   model to see what it is told, the files its prompt comes from, what it gives

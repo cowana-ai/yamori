@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import { sentences as split } from '../agentwatch/claims.ts';
 import { sentencesOf } from '../agentwatch/detect/sentences.ts';
 import { AGENT_NAMES, runPassed, sessionView } from '../agentwatch/detect/view.ts';
-import { parseTestOutput } from '../agentwatch/parsers/commands.ts';
+import { countsOf } from '../agentwatch/parsers/commands.ts';
 import type { AgentEvent } from '../agentwatch/types.ts';
 import type { FileChange, Snapshot } from './capture.ts';
 import { type DataBlock, dataBlocks, normalize, readerFiles, type StepCard, stepCards, stepSymbols } from './data.ts';
@@ -279,9 +279,7 @@ export async function evidence(input: {
   const tests = events
     .filter(
       (event) =>
-        event.kind === 'run' &&
-        event.exit !== undefined &&
-        (event.isTest || parseTestOutput(event.outputTail ?? '').passed !== undefined),
+        event.kind === 'run' && event.exit !== undefined && (event.isTest || countsOf(event).passed !== undefined),
     )
     .sort((a, b) => a.ts - b.ts);
   const flipped = (from: number, to: number) =>

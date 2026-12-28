@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { sentences as split, stripCode } from '../agentwatch/claims.ts';
 import { sentencesOf } from '../agentwatch/detect/sentences.ts';
 import { AGENT_NAMES, runPassed, sessionView } from '../agentwatch/detect/view.ts';
-import { parseTestOutput } from '../agentwatch/parsers/commands.ts';
+import { countsOf } from '../agentwatch/parsers/commands.ts';
 import type { AgentEvent } from '../agentwatch/types.ts';
 import { type StepInfo, typeOneText } from '../history/evidence.ts';
 import { AFTER_MS } from './match.ts';
@@ -232,10 +232,10 @@ export async function commitDigest(input: {
   const lastEdit = edits.at(-1);
   const run = upTo
     .filter((event) => event.kind === 'run' && event.exit !== undefined && (!lastEdit || event.ts > lastEdit.ts))
-    .filter((event) => event.isTest || parseTestOutput(event.outputTail ?? '').passed !== undefined)
+    .filter((event) => event.isTest || countsOf(event).passed !== undefined)
     .at(-1);
   if (run && lastEdit) {
-    const counts = parseTestOutput(run.outputTail ?? '');
+    const counts = countsOf(run);
     const passed = runPassed(run);
     const isTest = input.isTest ?? (() => true);
     const named = [

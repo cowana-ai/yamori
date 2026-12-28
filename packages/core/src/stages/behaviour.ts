@@ -11,6 +11,7 @@ import { symbolChanges } from './staleness.ts';
 import type { Source } from './lineage.ts';
 import { type DecisionKind, decisionsIn, type FnLogic } from './logic.ts';
 import type { Wiring } from './wiring.ts';
+import { pause } from './turns.ts';
 
 export const BEHAVIOUR_LIMITS = {
   // Important: run by at least this many functions, or by functions in two other parts.
@@ -91,20 +92,33 @@ function keysIn(source: Source | undefined, out: Set<string>, depth = 0): void {
   }
 }
 
-// The decisions in one function of a version of its file, by the lines it spans there.
-async function decisionsOf(input: BehaviourInput, file: string, text: string, symbol: string) {
-  if (!text) return [];
-  const defs = ((await input.indexer.extract(file, text).catch(() => undefined))?.defs ?? []) as { name: string; line: number; start?: number; end?: number }[];
-  const def = defs.find(one => one.name === symbol);
-  if (!def) return [];
-  const tree = await input.parse(file, text).catch(() => undefined);
-  if (!tree) return [];
-  try {
+// The decisions in one function of a version of its file, by the lines it spans there. A version is read once
+// for all that changed in it: a big file with many changed steps is otherwise read again for each of them.
+function decisionsReader(input: BehaviourInput) {
+  type Def = { name: string; line: number; start?: number; end?: number };
+  type Decisions = ReturnType<typeof decisionsIn>;
+  const versions = new Map<string, Map<string, { defs: Promise<Def[]>; found?: Promise<Decisions> }>>();
+  const read = async (file: string, text: string): Promise<Decisions> => {
+    const tree = await input.parse(file, text).catch(() => undefined);
+    if (!tree) return [];
+    try {
+      return decisionsIn(tree.rootNode as Parameters<typeof decisionsIn>[0]);
+    } finally {
+      tree.delete?.();
+    }
+  };
+  return async (file: string, text: string, symbol: string): Promise<Decisions> => {
+    if (!text) return [];
+    const own = versions.get(file) ?? new Map();
+    versions.set(file, own);
+    const version = own.get(text) ?? { defs: input.indexer.extract(file, text).then((one: { defs?: Def[] } | undefined) => one?.defs ?? [], () => []) };
+    own.set(text, version);
+    const def = (await version.defs).find((one: Def) => one.name === symbol);
+    if (!def) return [];
+    version.found ??= read(file, text);
     const from = def.start ?? def.line, to = def.end ?? def.line;
-    return decisionsIn(tree.rootNode as Parameters<typeof decisionsIn>[0]).filter(one => one.line >= from && one.line <= to);
-  } finally {
-    tree.delete?.();
-  }
+    return ((await version.found) as Decisions).filter(one => one.line >= from && one.line <= to);
+  };
 }
 
 // Decisions before → after: the same kind and words are unchanged; the rest are paired by kind in
@@ -130,7 +144,7 @@ export function decisionChanges(before: { kind: DecisionKind; text: string }[], 
 
 /** The important behaviour changes of one commit, most functions first; undefined: none. */
 export async function behaviourOf(input: BehaviourInput): Promise<CommitBehaviour | undefined> {
-  const min = input.minFunctions ?? BEHAVIOUR_LIMITS.functions;
+  const min = input.minFunctions ?? BEHAVIOUR_LIMITS.functions, decisionsOf = decisionsReader(input);
   const fns = new Map<string, FnLogic>((input.wiring.logic || []).map(fn => [fn.key, fn]));
   const callersOf = new Map<string, string[]>();
   for (const fn of fns.values()) for (const call of fn.calls || []) if (!call.inner && call.key !== fn.key) (callersOf.get(call.key) ?? callersOf.set(call.key, []).get(call.key))?.push(fn.key);
@@ -175,10 +189,12 @@ export async function behaviourOf(input: BehaviourInput): Promise<CommitBehaviou
   };
 
   const changes: BehaviourChange[] = [];
-  for (const { file, before, after } of input.files.slice(0, BEHAVIOUR_LIMITS.files)) {
+  for (const { file, before, after } of input.all ? input.files : input.files.slice(0, BEHAVIOUR_LIMITS.files)) {
     if (!after) continue;
+    await pause();
     const changed = await symbolChanges(file, before, after, input.indexer).catch(() => new Map<string, { before: string; after: string }>());
     for (const [symbol, change] of changed) {
+      await pause();
       if (!change.after) continue;
       if (change.before && describeChange(change.before, change.after).kind !== 'other') continue;
       const fn = [...fns.values()].filter(one => one.file === file && one.symbol === symbol).sort((a, b) => b.end - b.line - (a.end - a.line))[0];
@@ -198,7 +214,7 @@ export async function behaviourOf(input: BehaviourInput): Promise<CommitBehaviou
           parts: own ? [{ id: own.part, name: input.partName(own.part) || own.part }] : [],
           stages: own ? [{ part: own.part, stage: own.stage, name: input.stageName(own.part, own.stage) || own.stage }] : [],
           ai: [],
-          decisions: decisionChanges(await decisionsOf(input, file, before, symbol), await decisionsOf(input, file, after, symbol)),
+          decisions: decisionChanges(await decisionsOf(file, before, symbol), await decisionsOf(file, after, symbol)),
           code: changeFacts(`${symbol}()`, file, change.before, change.after, []),
           ...(change.before ? {} : { added: true as const }),
         });
@@ -225,7 +241,7 @@ export async function behaviourOf(input: BehaviourInput): Promise<CommitBehaviou
         if (ai.some(one => one.id === id) || ai.length >= BEHAVIOUR_LIMITS.ai) continue;
         if (keys.has(fn.key) || [...keys].some(key => runs(key).has(fn.key))) { const one = aiWords(id, 'feeds'); if (one) ai.push(one); }
       }
-      const decisions = decisionChanges(await decisionsOf(input, file, before, symbol), await decisionsOf(input, file, after, symbol));
+      const decisions = decisionChanges(await decisionsOf(file, before, symbol), await decisionsOf(file, after, symbol));
       const words = own?.what || firstSentence(fn.doc);
       changes.push({
         key: fn.key,

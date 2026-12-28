@@ -170,6 +170,156 @@ test('only sentences that point at real lines survive, and words only for the fu
   assert.equal(parseStory(JSON.stringify({ story: [{ text: 'x', steps: [77] }], names: [] }), lines), undefined);
 });
 
+test('a rule gets a few words and what it means; words with code, or with a number or a quote the rule does not have, are dropped', () => {
+  const rule = (line: number, text: string, known?: { name: string; value: string }[]) =>
+    ({
+      kind: 'rule',
+      file: 'a.ts',
+      line,
+      end: line,
+      rule: 'limit',
+      text,
+      ...(known ? { known } : {}),
+    }) as Process['steps'][number];
+  const { lines, prompt } = storyTask({
+    ...process,
+    steps: [
+      rule(1, 'When text length is over max text: "cut"', [{ name: 'MAX_TEXT', value: '4000' }]),
+      rule(2, 'When age is under 18: "minor"'),
+      rule(3, 'When list length is under 3: calls push'),
+      rule(4, 'When a: b'),
+      rule(5, 'When c: d'),
+      rule(6, 'When e: f'),
+      rule(6, 'When g: h'),
+    ],
+  });
+  assert.match(prompt, /\[1\] rule \(limit\): When text length is over max text: "cut" \(MAX_TEXT is 4000\)/);
+  const say = (step: number, label: string, about = '') => ({ step, label, about });
+  const read = (rules: unknown[]) =>
+    parseStory(JSON.stringify({ story: [{ text: 'It reads.', steps: [1] }], names: [], rules }), lines)?.rules;
+  assert.deepEqual(
+    read([
+      say(1, 'skips text that is too long.', 'Over 4,000 characters the text is “cut”; shorter text stays.'),
+      say(2, 'Handles minors', 'Under 21 it is refused.'),
+      say(3, '', 'Not said.'),
+      say(4, 'Keeps a.length <= 3'),
+      say(5, 'Stops after 9 tries'),
+      say(6, 'Two on one line'),
+      say(40, 'No such line'),
+    ]),
+    {
+      '|1': {
+        label: 'Skips text that is too long',
+        about: 'Over 4,000 characters the text is “cut”; shorter text stays.',
+      },
+      '|2': { label: 'Handles minors' },
+      '|3': { label: '' },
+    },
+  );
+  assert.equal(read([]), undefined);
+});
+
+test('what an AI call is asked for and why, what the whole process is for, and plain words for what only a comment in the code says', () => {
+  const found = {
+    ...process,
+    what: 'The set of every part the memo knows',
+    doc: true,
+    steps: [
+      {
+        kind: 'ai',
+        file: 'a.ts',
+        line: 5,
+        id: 'a1',
+        text: 'Asks an AI model',
+        output: 'text',
+        models: [],
+        inputs: [],
+        prompts: [],
+      },
+      // A retry on the line of the call: each has its own words.
+      { kind: 'rule', file: 'a.ts', line: 5, end: 5, rule: 'retry', text: 'Tries again up to 3 times' },
+      {
+        kind: 'call',
+        file: 'a.ts',
+        line: 9,
+        key: 'a.ts#setOf@40',
+        symbol: 'setOf',
+        at: 40,
+        what: 'Memoised set, by id',
+        doc: true,
+        counts: counts(0, 1),
+      },
+      {
+        kind: 'call',
+        file: 'a.ts',
+        line: 10,
+        key: 'a.ts#send@60',
+        symbol: 'send',
+        at: 60,
+        what: 'Sends the pictures',
+        counts: counts(0, 1),
+      },
+    ],
+  } as any as Process;
+  const { prompt, lines } = storyTask(found);
+  assert.match(prompt, /calls setOf \(no words; the developers' note: "Memoised set, by id"\)/);
+  assert.match(prompt, /calls send: Sends the pictures/);
+  assert.match(prompt, /makePoster \(the developers' note: The set of every part the memo knows\)/);
+  assert.doesNotMatch(prompt.split('The process:')[1] as string, /run time/);
+  const read = (asks: unknown[], title = 'draws the pictures of one set.') =>
+    parseStory(
+      JSON.stringify({
+        title,
+        story: [{ text: 'It draws.', steps: [1] }],
+        names: [
+          { step: 3, words: 'Keeps each picture once' },
+          { step: 4, words: 'Posts it' },
+        ],
+        asks,
+        rules: [{ step: 2, label: 'Tries up to 3 times', about: '' }],
+      }),
+      lines,
+    );
+  const kept = read([
+    {
+      step: 1,
+      label: 'Asks AI to Plan the pictures of one set',
+      about: 'It reads the style notes. Its plan decides what gets drawn.',
+    },
+    { step: 2, label: 'not an AI call', about: '' },
+  ]);
+  assert.deepEqual(kept?.rules, { '|5': { label: 'Tries up to 3 times' } });
+  assert.equal(kept?.title, 'Draws the pictures of one set');
+  assert.deepEqual(kept?.names, { 'a.ts#setOf@40': 'Keeps each picture once' }, 'the map’s own words stay');
+  assert.deepEqual(kept?.asks, {
+    '|5': {
+      label: 'plan the pictures of one set',
+      about: 'It reads the style notes. Its plan decides what gets drawn.',
+    },
+  });
+  assert.equal(read([{ step: 1, label: 'call run_plan(x)', about: '' }])?.asks, undefined, 'code is no explanation');
+  assert.equal(read([], 'runs plan_set(x)')?.title, undefined);
+  assert.equal(read([], 'Parses the payload')?.title, undefined, 'nor are words only a programmer knows');
+  assert.equal(read([{ step: 1, label: 'write the lineage of one set', about: '' }])?.asks, undefined);
+});
+
+test('every explanation is asked for in the same friendly voice', async () => {
+  const { FRIENDLY } = await import('../src/stages/friendly.ts');
+  const { meaningTask } = await import('../src/stages/answer.ts');
+  const { runStoryTask } = await import('../src/stages/run-story.ts');
+  const { summaryTask } = await import('../src/stages/ai-summaries.ts');
+  const { plainTask } = await import('../src/stages/plain-pseudocode.ts');
+  const prompts = [
+    storyTask(process).prompt,
+    meaningTask({ symbol: 'plan', output: 'text', instructions: 'Plan it.' }).prompt,
+    runStoryTask({ stops: [] } as any, { models: [], output: 'text', told: [], pasted: [] }).prompt,
+    summaryTask({ symbol: 'plan', output: 'text', models: [], pieceList: [] }).prompt,
+    plainTask({ symbol: 'plan', text: 'a', start: 1, end: 1 } as any).prompt,
+  ];
+  for (const prompt of prompts) assert.ok(prompt.includes(FRIENDLY));
+  assert.match(FRIENDLY, /solo founder[\s\S]*which keywords[\s\S]*never guess/);
+});
+
 test('accounts are kept outside the repo: asked once, reused; nothing kept when the model fails or is slow; none for a tiny process', async () => {
   const home = temp(),
     root = temp();

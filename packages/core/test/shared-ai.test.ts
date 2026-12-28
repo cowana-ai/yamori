@@ -131,7 +131,7 @@ test('a function that hands a model helper to a pool is an AI call; one with a p
     );
     fs.writeFileSync(
       path.join(temp, 'batch.py'),
-      'from concurrent.futures import ThreadPoolExecutor\nfrom llm import complete\n\n\ndef answer_all(questions):\n    with ThreadPoolExecutor() as pool:\n        return list(pool.map(complete, questions))\n\n\ndef relay(complete, text):\n    return send(complete, text)\n\n\ndef send(value, text):\n    return [value, text]\n',
+      'from concurrent.futures import ThreadPoolExecutor\nfrom llm import complete\n\n\ndef answer_all(questions):\n    with ThreadPoolExecutor() as pool:\n        return list(pool.map(complete, questions))\n\n\ndef relay(complete, text):\n    return send(complete, text)\n\n\ndef send(value, text):\n    return [value, text]\n\n\ndef trace(calls):\n    # A call as written, such as client.chat.completions.create(…), llm.ainvoke(prompt) or complete(text).\n    return [one.name for one in calls]\n',
     );
     const graph = await project.scanFolder(temp, undefined, indexer);
     const wiring = await computeWiring({
@@ -143,6 +143,7 @@ test('a function that hands a model helper to a pool is an AI call; one with a p
     });
     assert.deepEqual(site(wiring, 'answer_all')?.calls, ['complete']);
     assert.equal(site(wiring, 'relay'), undefined, 'its own parameter, not the helper');
+    assert.equal(site(wiring, 'trace'), undefined, 'a comment that shows a call asks nothing');
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

@@ -21,9 +21,9 @@ export type PromptPreview = { file: string; role: string; line: number; end: num
 export type ProcessStep = { file: string; line: number } & (
   | { kind: 'ai'; id: string; text: string; does?: string; models: { value: string; key?: string; file?: string; line?: number }[]; output: string; json?: boolean; likely?: true; prompts: PromptPreview[]; inputs: string[]; told?: { file: string; at: string }[]; got?: PromptAnatomy; traced?: TracedPrompt; lineage?: LineageView; usedBy?: { id: string; part: string; symbol?: string; file?: string }[]; answer?: Answer }
   | { kind: 'ml'; id: string; text: string }
-  | { kind: 'rule'; end: number; rule: Decision['kind']; text: string; cases?: Decision['cases'] }
+  | { kind: 'rule'; end: number; rule: Decision['kind']; text: string; cases?: Decision['cases']; known?: Decision['known'] }
   | { kind: 'read' | 'write'; pattern: string; latest?: { file: string; at: string } }
-  | { kind: 'call'; key: string; symbol: string; at: number; what?: string; counts: LogicCounts; inner?: true; steps?: ProcessStep[]; seen?: true; more?: true; makes?: string }
+  | { kind: 'call'; key: string; symbol: string; at: number; what?: string; doc?: true; counts: LogicCounts; inner?: true; steps?: ProcessStep[]; seen?: true; more?: true; makes?: string }
 );
 export type ProcessCaller = { key: string; symbol: string; file: string; line: number; what?: string; depth: number };
 export type Process = {
@@ -33,6 +33,8 @@ export type Process = {
   line: number;
   end: number;
   what?: string;
+  // Its words are the comment above it in the code, written for developers.
+  doc?: true;
   part?: string;
   partName?: string;
   stage?: string;
@@ -70,7 +72,10 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
 
   // Plain words: the map's step, else what a person or the map saved, else its docstring.
   const steps = [...map.stepsOf.values()].flat();
-  const whatOf = (fn: FnLogic) => steps.find(step => step.file === fn.file && step.symbol === fn.symbol)?.what || input.whatOf?.(fn.file, fn.symbol) || fn.doc || undefined;
+  const plainOf = (fn: FnLogic) => steps.find(step => step.file === fn.file && step.symbol === fn.symbol)?.what || input.whatOf?.(fn.file, fn.symbol) || undefined;
+  const whatOf = (fn: FnLogic) => plainOf(fn) || fn.doc || undefined;
+  // The same, with a mark on words that are a comment in the code: they are for developers.
+  const wordsOf = (fn: FnLogic) => (whatOf(fn) ? { what: whatOf(fn) as string, ...(plainOf(fn) ? {} : { doc: true as const }) } : {});
   const sites = new Map<string, AiSite>((wiring.ai || []).map(site => [aiId(site.site), site]));
   const doesOf = (site: AiSite) => {
     const step = map.stepAt(site.site.part || '', site.site);
@@ -122,7 +127,7 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
       if (named.length) continue;
       events.push({ line: item.line, order: 0, make: () => ({ kind: 'read', file: fn.file, line: item.line, pattern: item.pattern, ...(() => { const latest = newestMatching(input.root, files(), item.pattern); return latest ? { latest } : {}; })() }) });
     }
-    for (const rule of fn.rules || []) events.push({ line: rule.line, order: 2, make: () => ({ kind: 'rule', file: fn.file, line: rule.line, end: rule.end, rule: rule.kind, text: rule.text, ...(rule.cases ? { cases: rule.cases } : {}) }) });
+    for (const rule of fn.rules || []) events.push({ line: rule.line, order: 2, make: () => ({ kind: 'rule', file: fn.file, line: rule.line, end: rule.end, rule: rule.kind, text: rule.text, ...(rule.cases ? { cases: rule.cases } : {}), ...(rule.known ? { known: rule.known } : {}) }) });
     for (const item of fn.ai || []) events.push({ line: item.line, order: 1, make: () => {
       const site = sites.get(item.id);
       const models = (site?.models || []).map(model => ({ value: model.value, key: model.key, file: model.site?.file, line: model.site?.line }));
@@ -149,7 +154,7 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
       // A helper that makes a piece of text (a prompt part) is shown with what it makes, rules or not.
       const makes = makesOf(target.file, input.readText(target.file), target.line, target.end);
       if (!counts.ai && !counts.ml && !counts.rules && !makes) return undefined;
-      const base = { kind: 'call' as const, file: fn.file, line: call.line, key: call.key, symbol: target.symbol, at: target.line, ...(whatOf(target) ? { what: whatOf(target) } : {}), counts, ...(call.inner ? { inner: true as const } : {}), ...(makes ? { makes } : {}) };
+      const base = { kind: 'call' as const, file: fn.file, line: call.line, key: call.key, symbol: target.symbol, at: target.line, ...wordsOf(target), counts, ...(call.inner ? { inner: true as const } : {}), ...(makes ? { makes } : {}) };
       // Each function opens once; a second call to it says so. Deeper than the limit, it opens on its own.
       if (opened.has(call.key)) return { ...base, seen: true };
       if (depth >= PROCESS_LIMITS.depth) return { ...base, more: true };
@@ -226,7 +231,7 @@ export function processFor(input: ProcessInput, from: ProcessFrom): Process | un
     file: home.file,
     line: home.line,
     end: home.end,
-    ...(whatOf(home) ? { what: whatOf(home) } : {}),
+    ...wordsOf(home),
     ...(home.part ? { part: home.part, partName: map.names.get(home.part) || home.part } : {}),
     ...(stage ? { stage, ...(stageName ? { stageName } : {}) } : {}),
     counts: tools.countsOf(tools.closure([home.key])),

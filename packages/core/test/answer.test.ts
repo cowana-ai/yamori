@@ -65,6 +65,7 @@ test("answerName: the input other calls take it as, else the function's name wit
     'a label is not a name for the answer',
   );
   assert.equal(answerName('propose_ideas'), 'ideas');
+  assert.equal(answerName('historyOf'), 'history', 'not "a history of"');
   assert.equal(answerName('grade_draft'), 'verdict on the draft');
   assert.equal(answerName('summarize'), 'summary');
   assert.equal(answerName('ask', ['prompt']), undefined);

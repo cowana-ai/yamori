@@ -16,12 +16,24 @@ import os from 'node:os';
 import path from 'node:path';
 import { gitFolders, type Overlap, type Worktree, type WorktreeChanges } from './worktrees.ts';
 
+// Why git could not combine a file: both changed the same lines of it, one changed what the other
+// removed, or something else (a picture, a file both renamed).
+export type ClashHow = 'lines' | 'gone' | 'other';
+export interface MergeAnswer {
+  clean: boolean;
+  // The combined files, as git keeps them; those it could not combine have both sides in them.
+  tree: string;
+  // The files git could not combine, each with why.
+  clashes: { file: string; how: ClashHow }[];
+}
 export interface MergeFact {
   // Two worktrees, by name, in the order they were given.
   worktrees: [string, string];
   clean: boolean;
   // The files git could not combine.
   files: string[];
+  // Of them all: what most needs saying.
+  how?: ClashHow;
 }
 export interface LandFact {
   worktree: string;
@@ -30,12 +42,14 @@ export interface LandFact {
   behind: number;
   clean: boolean;
   files: string[];
+  // When it does not: what most needs saying.
+  how?: ClashHow;
 }
 export interface MergeFacts {
   pairs: MergeFact[];
   lands: LandFact[];
 }
-type Tree = Pick<Worktree, 'name' | 'path' | 'head'> & Pick<WorktreeChanges, 'base' | 'mergeBase' | 'files'> & { main?: boolean };
+export type Tree = Pick<Worktree, 'name' | 'path' | 'head'> & Pick<WorktreeChanges, 'base' | 'mergeBase' | 'files'> & { main?: boolean };
 
 const PAIRS = 45;
 const FILES = 20;
@@ -50,7 +64,7 @@ const WHO = {
   GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
 };
 
-function run(cwd: string, args: string[], env: Record<string, string>): Promise<{ code: number; out: string }> {
+export function run(cwd: string, args: string[], env: Record<string, string>): Promise<{ code: number; out: string }> {
   return new Promise((resolve) =>
     execFile(
       'git',
@@ -62,7 +76,7 @@ function run(cwd: string, args: string[], env: Record<string, string>): Promise<
 }
 
 // A commit that holds the worktree's files as they are now: its HEAD when all is committed.
-async function snapshot(tree: Tree, temp: string, env: Record<string, string>, index: number): Promise<string | undefined> {
+export async function snapshot(tree: Tree, temp: string, env: Record<string, string>, index: number): Promise<string | undefined> {
   const open = tree.files.filter((file) => file.uncommitted);
   if (!open.length) return tree.head;
   const real = (await run(tree.path, ['rev-parse', '--path-format=absolute', '--git-path', 'index'], env)).out.trim();
@@ -70,6 +84,10 @@ async function snapshot(tree: Tree, temp: string, env: Record<string, string>, i
   const own = { ...env, GIT_INDEX_FILE: copy };
   try {
     fs.copyFileSync(real, copy);
+    // The copy keeps the index's time. Git reads a file again when it was saved in the second the index
+    // was written; with a newer index it would miss such a save when the size is the same.
+    const { atime, mtime } = fs.statSync(real);
+    fs.utimesSync(copy, atime, new Date(Math.floor(mtime.getTime() / 1000) * 1000));
   } catch {
     // No index yet (nothing was ever added there): start from its HEAD.
     if ((await run(tree.path, ['read-tree', 'HEAD'], own)).code) return undefined;
@@ -82,16 +100,34 @@ async function snapshot(tree: Tree, temp: string, env: Record<string, string>, i
   return commit.code ? undefined : commit.out.trim();
 }
 
-// Clean, or the files git could not combine; undefined when git gave no answer.
-async function test(cwd: string, one: string, other: string, env: Record<string, string>): Promise<{ clean: boolean; files: string[] } | undefined> {
-  const { code, out } = await run(cwd, ['merge-tree', '--write-tree', '--name-only', '-z', '--no-messages', one, other], env);
+/** What git makes of two commits; undefined when it gave no answer. */
+export async function mergeTree(cwd: string, one: string, other: string, env: Record<string, string>): Promise<MergeAnswer | undefined> {
+  const { code, out } = await run(cwd, ['merge-tree', '--write-tree', '--name-only', '-z', '--messages', one, other], env);
   if (code !== 0 && code !== 1) return undefined;
-  const files = out.split('\0').slice(1).filter(Boolean);
-  return { clean: code === 0, files: [...new Set(files)].slice(0, FILES) };
+  // The tree, the files, an empty field; then for each message how many paths, those, its kind and its text.
+  const [tree = '', ...rest] = out.split('\0');
+  if (!tree) return undefined;
+  const end = rest.indexOf(''), files = [...new Set(end < 0 ? rest : rest.slice(0, end))].filter(Boolean);
+  const kinds = new Map<string, Set<string>>();
+  for (let at = end + 1; end >= 0 && at < rest.length; ) {
+    const count = Number(rest[at]);
+    if (!rest[at] || !Number.isInteger(count)) break;
+    const kind = rest[at + 1 + count] ?? '';
+    if (kind.startsWith('CONFLICT')) for (const file of rest.slice(at + 1, at + 1 + count)) kinds.set(file, (kinds.get(file) ?? new Set()).add(kind));
+    at += count + 3;
+  }
+  const how = (file: string): ClashHow => {
+    const of = [...(kinds.get(file) ?? [])];
+    return of.some((kind) => kind.includes('modify/delete')) ? 'gone' : of.length && of.every((kind) => kind === 'CONFLICT (contents)') ? 'lines' : 'other';
+  };
+  return { clean: code === 0, tree, clashes: code === 0 ? [] : files.map((file) => ({ file, how: how(file) })) };
 }
+export const mainHow = (list: { how: ClashHow }[]): ClashHow => (['lines', 'gone'] as const).find((how) => list.some((one) => one.how === how)) ?? 'other';
+
+const filesOf = (found: MergeAnswer) => found.clashes.map((one) => one.file).slice(0, FILES);
 
 const KNOWN = new Map<string, MergeFacts | undefined>();
-const stampOf = (tree: Tree) =>
+export const stampOf = (tree: Tree) =>
   [
     tree.name,
     tree.head,
@@ -162,9 +198,9 @@ export async function mergeFacts(
     let answered = true;
     for (const [one, other] of wanted.values()) {
       const [a, b] = [await commitOf(one), await commitOf(other)];
-      const found = a && b ? await test(root, a, b, env) : undefined;
+      const found = a && b ? await mergeTree(root, a, b, env) : undefined;
       if (!found) answered = false;
-      else pairs.push({ worktrees: [one.name, other.name], ...found });
+      else pairs.push({ worktrees: [one.name, other.name], clean: found.clean, files: filesOf(found), ...(found.clean ? {} : { how: mainHow(found.clashes) }) });
     }
     for (const tree of worktrees) {
       const tip = tree.base ? tips.get(tree.base) : undefined;
@@ -175,9 +211,9 @@ export async function mergeFacts(
       }
       const behind = Number((await run(root, ['rev-list', '--count', `${tree.mergeBase}..${tip}`], {})).out.trim()) || 0;
       const commit = await commitOf(tree);
-      const found = commit ? await test(root, commit, tip, env) : undefined;
+      const found = commit ? await mergeTree(root, commit, tip, env) : undefined;
       if (!found) answered = false;
-      else lands.push({ worktree: tree.name, base: tree.base, behind, ...found });
+      else lands.push({ worktree: tree.name, base: tree.base, behind, clean: found.clean, files: filesOf(found), ...(found.clean ? {} : { how: mainHow(found.clashes) }) });
     }
     // No answer at all (an old git): nothing is said. Some answers: those stand.
     facts = answered || pairs.length || lands.length ? { pairs, lands } : undefined;

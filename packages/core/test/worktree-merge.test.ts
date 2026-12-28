@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { mergeFacts } from '../src/project/worktree-merge.ts';
+import { mergeFacts, mergeTree } from '../src/project/worktree-merge.ts';
 import { worktreeReport } from '../src/project/worktrees.ts';
 import { PRICE, sh, worktreeRepo, write } from './helpers/worktree-repo.ts';
 
@@ -35,7 +35,7 @@ test('two worktrees that rewrite the same lines do not merge; git is asked witho
     const before = [stateOf(repo.root), sh(repo.students, 'status', '--porcelain'), sh(repo.root, 'for-each-ref')];
     const found = await facts(repo.root);
     assert.deepEqual(found?.pairs, [
-      { worktrees: ['shop-cheaper', 'students'], clean: false, files: ['src/price.ts'] },
+      { worktrees: ['shop-cheaper', 'students'], clean: false, files: ['src/price.ts'], how: 'lines' },
     ]);
     assert.deepEqual(
       found?.lands.map((one) => [one.worktree, one.base, one.behind, one.clean]),
@@ -93,6 +93,11 @@ test('work in different lines merges; a branch that moved on is counted, and sai
         ['students', 2, true, []],
       ],
     );
+    assert.deepEqual(
+      (await facts(repo.root))?.lands.map((one) => one.how),
+      ['lines', undefined],
+      'why it does not',
+    );
   } finally {
     repo.done();
   }
@@ -132,6 +137,35 @@ test('with more pairs than git is asked about, those of the worktrees given firs
     const found = await mergeFacts(repo.root, trees, [{ file: 'src/price.ts', worktrees: names, stages: [] }]);
     assert.equal(found?.pairs.length, 45);
     assert.ok(!found?.pairs.some((pair) => pair.worktrees.includes('f10')), 'the last one is left out, not the first');
+  } finally {
+    repo.done();
+  }
+});
+
+test('why git could not combine a file: the same lines, removed by one, or no lines at all', async () => {
+  const repo = worktreeRepo();
+  const { root } = repo;
+  try {
+    const put = (files: Record<string, string | Buffer | null>, branch: string) => {
+      sh(root, 'checkout', '-q', ...(branch === 'main' ? ['main'] : ['-b', branch, 'main']));
+      for (const [file, text] of Object.entries(files))
+        if (text === null) fs.rmSync(path.join(root, file));
+        else fs.writeFileSync(path.join(root, file), text);
+      sh(root, 'add', '-A');
+      sh(root, 'commit', '-q', '-m', branch);
+    };
+    put({ same: 'a\nb\nc\n', left: 'x\n', pic: Buffer.from([0, 1]), apart: '1\n2\n3\n4\n5\n6\n' }, 'main');
+    put({ same: 'a\nB\nc\n', left: 'x\ny\n', pic: Buffer.from([0, 2]), apart: '0\n2\n3\n4\n5\n6\n' }, 'one');
+    put({ same: 'a\nZ\nc\n', left: null, pic: Buffer.from([0, 3]), apart: '1\n2\n3\n4\n5\n7\n' }, 'two');
+    const found = await mergeTree(root, 'one', 'two', {});
+    assert.equal(found?.clean, false);
+    assert.deepEqual(Object.fromEntries((found?.clashes ?? []).map((one) => [one.file, one.how])), {
+      same: 'lines',
+      left: 'gone',
+      pic: 'other',
+    });
+    const alone = await mergeTree(root, 'one', 'main', {});
+    assert.deepEqual([alone?.clean, alone?.clashes], [true, []]);
   } finally {
     repo.done();
   }

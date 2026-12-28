@@ -255,6 +255,10 @@ test('one badge per problem on a bin: a file in several stages of one part, or t
     await ctx.show(data);
     assert.deepEqual(ctx.bin('pricing').querySelectorAll('.bn-av-badge').map(text), ['1', '2']);
     assert.equal(ctx.bin('login').querySelector('.bn-av-badge'), null);
+    // Side by side in one group of the card's header, however often the map is marked again; no group without a problem.
+    await ctx.show(data);
+    assert.deepEqual(ctx.bin('pricing').querySelector('.bn-head').querySelectorAll('.bn-av-nums').map(text), ['12']);
+    assert.equal(ctx.bin('login').querySelector('.bn-av-nums'), null);
   } finally { ctx.done(); }
 });
 

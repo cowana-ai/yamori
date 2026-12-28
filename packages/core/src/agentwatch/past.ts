@@ -90,11 +90,35 @@ export function wordsOf(
   };
 }
 
+// The problems found in each session, until its log says more. Reading a long session takes a while,
+// and the map asks for the same ones at every part and step.
+const foundIn = new WeakMap<Database, Map<string, Found>>();
+type Found = { stamp: string; at: number; found: string[] };
+function keptProblems(db: Database, sessionId: string, within: number): { stamp: string; kept?: Found } {
+  const row = db
+    .prepare('SELECT COUNT(*) AS n, MAX(rowid) AS last FROM agent_events WHERE session_id = ?')
+    .get(sessionId) as Row | undefined;
+  const stamp = `${row?.n ?? 0}|${row?.last ?? 0}`;
+  const kept = foundIn.get(db)?.get(sessionId);
+  return { stamp, ...(kept && (kept.stamp === stamp || Date.now() - kept.at < within) ? { kept } : {}) };
+}
+function problemSentences(db: Database, sessionId: string, events: () => AgentEvent[], within: number): string[] {
+  const { stamp, kept } = keptProblems(db, sessionId, within);
+  if (kept) return kept.found;
+  const found = problemsOf({ sessionId, events: events() }).map((problem) => problem.sentence);
+  const known = foundIn.get(db) ?? new Map<string, Found>();
+  foundIn.set(db, known.set(sessionId, { stamp, at: Date.now(), found }));
+  return found;
+}
+/** Whether a session's problems are known, as of at most `within` ms ago: its events need no reading. */
+export const problemsKnown = (db: Database, sessionId: string, within = 0) =>
+  !!keptProblems(db, sessionId, within).kept;
+
 /** One session in a few facts; undefined when the database does not have it. */
 export function pastSession(
   db: Database,
   sessionId: string,
-  { events, problems = true }: { events?: AgentEvent[]; problems?: boolean } = {},
+  { events, problems = true, within = 0 }: { events?: () => AgentEvent[]; problems?: boolean; within?: number } = {},
 ): PastSession | undefined {
   const info = db
     .prepare('SELECT agent, title, started_at, last_event_at FROM agent_sessions WHERE id = ?')
@@ -145,7 +169,7 @@ export function pastSession(
   let found: string[] = [];
   if (problems) {
     try {
-      found = problemsOf({ sessionId, events: events ?? eventsOf(db, sessionId) }).map((problem) => problem.sentence);
+      found = problemSentences(db, sessionId, events ?? (() => eventsOf(db, sessionId)), within);
     } catch {
       /* A session the detectors cannot read: no problems listed. */
     }

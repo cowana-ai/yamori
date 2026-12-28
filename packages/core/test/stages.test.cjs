@@ -791,3 +791,28 @@ test('vault: a sync never overwrites a name typed in Obsidian, and editing other
     assert.deepEqual(vault.renames(ctx.db, workflowId), [{ stageId: 'plan', name: 'Think ahead' }]);
   } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
+
+test("the day's log is Yamori's between its markers: added to in place, an older one gets them, a person's words stay and only they count as an edit", () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), { Vault } = require('../src/stages/vault.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-log-'));
+  try {
+    const vault = new Vault({ root }), ask = (intent, time) => vault.appendRequest({}, { intent, targets: [], outcome: 'applied' }, { at: new Date('2026-12-27T' + time + ':00Z') });
+    const file = ask('round the prices', '09:00');
+    const log = (entries, after = '\n') => '---\ntype: changes\ndate: 2026-12-27\n---\n<!-- yamori:start -->\n# What changed on 2026-12-27\n\n' + entries.join('\n') + '\n<!-- yamori:end -->' + after;
+    const first = '- 09:00 · You asked: “round the prices”. **Applied.**', second = '- 09:05 · You asked: “send a receipt”. **Applied.**';
+    assert.equal(fs.readFileSync(file, 'utf8'), log([first]));
+    // A person writes under it: that is an edit, Yamori's next entry is not, and their words stay.
+    fs.appendFileSync(file, '\nAsk Sam.\n');
+    assert.deepEqual(vault.edited([file]), [file]);
+    ask('send a receipt', '09:05');
+    assert.equal(fs.readFileSync(file, 'utf8'), log([first, second], '\n\nAsk Sam.\n'));
+    const other = new Vault({ root });
+    other.remember();
+    vault.appendRequest({}, { intent: 'one more', targets: [], outcome: 'applied' }, { at: new Date('2026-12-27T09:10:00Z') });
+    assert.deepEqual(other.edited([file]), [], "another Yamori's entry is not a person's edit");
+    // A log from before the markers.
+    fs.writeFileSync(file, '---\ntype: changes\ndate: 2026-12-27\n---\n# What changed on 2026-12-27\n\n' + first + '\n\nAsk Sam.\n');
+    ask('send a receipt', '09:05');
+    assert.equal(fs.readFileSync(file, 'utf8'), log([first, second], '\n\nAsk Sam.\n'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

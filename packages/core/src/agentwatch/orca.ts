@@ -1,7 +1,9 @@
 // Orca (the app people run their agents' worktrees in) knows what each agent is doing right now:
 // its `orca` command lists the worktrees it manages, with each open agent, its state and what it
 // was last asked, and the mail agents sent each other. Yamori reads that for the worktrees on its
-// map. Nothing else: no terminal is read or typed into, and nothing in Orca is changed or opened.
+// map. Nothing else: no terminal is read or typed into, and nothing in Orca is changed or opened. (Two
+// things are told to an agent there: a clash to the manager of the two jobs, orca-manager.ts, and what the
+// person sends to an agent they chose, stages/send-desk.ts.)
 //
 // Read only while Orca is running (`orca status` says so; nothing here starts it), a few seconds
 // apart at most, and only this computer's own worktrees. Without the command, or with Orca closed,
@@ -43,7 +45,7 @@ export interface Orca {
   /** The mail agents sent each other, oldest first; undefined when Orca is not there to ask. */
   mail(): Promise<OrcaMail[] | undefined>;
 }
-type Run = (args: string[]) => Promise<{ code: number; out: string }>;
+export type Run = (args: string[]) => Promise<{ code: number; out: string }>;
 
 const FRESH_MS = 8000;
 const ASKED = 160;
@@ -57,7 +59,7 @@ const real = (folder: string) => {
   }
 };
 // Orca's words for a state, in Yamori's: what takes no reading up.
-const stateOf = (raw: unknown): string => {
+export const stateOf = (raw: unknown): string => {
   const said = String(raw ?? '')
     .toLowerCase()
     .replace(/[_-]+/g, ' ')
@@ -68,6 +70,29 @@ const stateOf = (raw: unknown): string => {
   return said.slice(0, 24);
 };
 
+/** Orca's command, asked for JSON: its result, or its error. Neither when it is not there. A command can
+ * say something by how it ends too (a wait that timed out), so what it printed counts. */
+export function orcaCall({ bin = process.env.YAMORI_ORCA_PATH ?? 'orca', run }: { bin?: string; run?: Run } = {}) {
+  const call: Run =
+    run ??
+    ((args) =>
+      new Promise((resolve) =>
+        execFile(bin, args, { timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) =>
+          resolve({ code: error ? 1 : 0, out: String(stdout) }),
+        ),
+      ));
+  return async (args: string[]): Promise<{ result?: any; error?: any }> => {
+    if (!bin) return {};
+    const { out } = await call(args);
+    try {
+      const answer = JSON.parse(out);
+      return answer?.ok === false ? { error: answer.error } : { result: answer?.result };
+    } catch {
+      return {};
+    }
+  };
+}
+
 export function createOrca({
   bin = process.env.YAMORI_ORCA_PATH ?? 'orca',
   run,
@@ -77,24 +102,8 @@ export function createOrca({
   run?: Run;
   now?: () => number;
 } = {}): Orca {
-  const call: Run =
-    run ??
-    ((args) =>
-      new Promise((resolve) =>
-        execFile(bin, args, { timeout: 6000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (error, stdout) =>
-          resolve({ code: error ? 1 : 0, out: String(stdout) }),
-        ),
-      ));
-  const json = async (args: string[]): Promise<any> => {
-    const { code, out } = await call(args);
-    if (code) return undefined;
-    try {
-      const answer = JSON.parse(out);
-      return answer?.ok === false ? undefined : answer?.result;
-    } catch {
-      return undefined;
-    }
-  };
+  const ask = orcaCall({ bin, ...(run ? { run } : {}) });
+  const json = async (args: string[]): Promise<any> => (await ask(args)).result;
   let last: { at: number; found: Map<string, OrcaWorktree> | undefined } | undefined;
   // Whose handle is whose: an agent's terminal handle or session id, as mail names it.
   const handles = new Map<string, { agent: string; path: string }>();

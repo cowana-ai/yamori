@@ -259,7 +259,7 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       if (!list.includes(a) || !list.includes(b)) return;
       const x = clamp(xOf(st.now), LEFT, W - RIGHT) - 18 - index * 12, mid = (laneY(a) + laneY(b)) / 2;
       svg.append(s('g', { class: 'bn-tl-knot', data: { worktrees: pair.worktrees.join('\n') } },
-        s('title', {}, pair.worktrees.join(' and ') + ': Git cannot merge these two yet'),
+        s('title', {}, pair.worktrees.join(' and ') + (pair.how === 'lines' ? ' changed the same lines, and git cannot join them by itself' : ' changed the same code, and git cannot join it by itself')),
         s('line', { x1: x, x2: x, y1: laneY(a), y2: laneY(b) }), s('rect', { x: x - 3.5, y: mid - 3.5, width: 7, height: 7, transform: 'rotate(45 ' + x + ' ' + mid + ')' })));
     });
     // Where the line started: the last time the map was opened.
@@ -503,6 +503,9 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
     banner.hidden = live();
     // The banner never covers the map: the map starts below it.
     mapwrap?.classList?.toggle('bn-tl-past', !live());
+    // Over the whole system: what it is and what to press, in place of the project's name.
+    cap.classList?.toggle('intro', live() && !!st.intro);
+    if (live() && st.intro) { cap.hidden = !st.intro.length; cap.replaceChildren(...st.intro.map((text, at) => (at ? h('span', {}, ' ' + text) : text))); return; }
     if (live()) {
       cap.replaceChildren(...[name().toUpperCase(), st.filter ? ' › ' + st.filter.name.toUpperCase() : '', ' · ', h('b', {}, 'NOW'), st.away && !st.filter ? ' · SINCE YOU LAST LOOKED (' + whenText(st.away).toUpperCase() + ')' : ''].filter(Boolean));
       return;
@@ -540,17 +543,14 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   }
 
   // --- the map: the selected commit's steps glow, earlier ones keep an afterglow ---------------------
-  // A step's place on the map now: its own bin when its stage is open, else its stage, else
-  // the stage's chip on its job, else the job.
+  // A step's place on the map now: its own bin when its stage is open, else its stage, else the job.
   function placeOf(step) {
     const map = nodes();
-    // Only what the map shows now: a chip it hides at this size (no width) is not a place.
+    // Only what the map shows now.
     const shown = node => !!node && (!node.getBoundingClientRect || node.getBoundingClientRect().width > 0);
     const exact = [map?.get?.('step:' + step.file + '#' + step.symbol), map?.get?.('stage:' + step.stage)].find(shown);
     if (exact) return exact;
-    const job = map?.get?.('job:' + step.part);
-    const chip = [...(job?.querySelectorAll?.('.bn-chip') || [])].find(node => node.dataset?.stage === step.stage);
-    return shown(chip) ? chip : job;
+    return map?.get?.('job:' + step.part);
   }
   function unlight() {
     for (const node of ghosted) { node.classList?.remove('bn-tl-ghost'); if (node.dataset) delete node.dataset.tlAdded; }
@@ -613,8 +613,6 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
       const total = stepCount(info.part, stage);
       if (!total || info.n < total) continue;
       ghost(map?.get?.('stage:' + stage), info.ts);
-      const job = map?.get?.('job:' + info.part);
-      ghost([...(job?.querySelectorAll?.('.bn-chip') || [])].find(node => node.dataset?.stage === stage), info.ts);
     }
     for (const [part, info] of byPart) { const total = stepCount(part); if (total && info.n >= total) ghost(map?.get?.('job:' + part), info.ts); }
   }
@@ -871,6 +869,12 @@ function createTimelineView({ h, s, el, nodes, send, sprite, frameKeys, reduced,
   }
 
   const api = {
+    // The words over the map; [] none, undefined the project's name and the time.
+    setIntro(words) {
+      if (JSON.stringify(st.intro) === JSON.stringify(words)) return;
+      st.intro = words;
+      if (st.open) drawBanner();
+    },
     get open() { return st.open; },
     toggle(on = !st.open) {
       st.open = on;
@@ -1020,7 +1024,7 @@ const TIMELINE_STYLE = `
 .st-bins .bn-mapwrap.bn-tl-past > :is(.st-canvas2, .bn-yamori) { top: 58px; height: auto !important; }
 .st-bins .bn-tl-banner b { font-weight: 600; }
 .st-bins .bn-tl-bannerclock { color: var(--av-cyan); }
-.st-bins :is(.bn-bin, .bn-chip).bn-tl-ghost { border-style: dashed !important; opacity: .55; background: transparent !important; box-shadow: none !important; }
+.st-bins .bn-bin.bn-tl-ghost { border-style: dashed !important; opacity: .55; background: transparent !important; box-shadow: none !important; }
 .st-bins .bn-bin.bn-tl-ghost::after { content: attr(data-tl-added); position: absolute; right: 10px; top: 10px; font-size: 11px; color: var(--bn-muted); }
 .st-bins .bn-tl-awayband { fill: color-mix(in oklch, var(--av-cyan) 4%, transparent); }
 .st-bins .bn-tl-problem { fill: var(--bn-danger, #f26d6d); stroke: var(--bn-page); stroke-width: 1.5; }
@@ -1036,6 +1040,8 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-branchbtn.other { border-color: color-mix(in oklch, var(--av-amber) 55%, var(--bn-hair)); }
 .st-bins .bn-tl-branchx { all: unset; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--bn-muted); }
 .st-bins .bn-tl-sub { margin: 8px 0 0; font: 600 12px/1.4 var(--bn-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--bn-muted); }
+.st-bins .bn-tl-cap.intro { font: 14px/1.4 var(--vscode-font-family, system-ui, sans-serif); letter-spacing: 0; color: var(--bn-ink); background: none; }
+.st-bins .bn-tl-cap.intro span { color: var(--bn-muted); }
 .st-bins .bn-tl-cap b { color: var(--bn-ink); font-weight: 500; }
 .st-bins .bn-tl-branch { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 20px; padding: 0 7px; border: 1px solid var(--bn-hair); border-radius: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; font: 500 11px/1 var(--bn-mono); letter-spacing: 0; text-transform: none; color: var(--bn-ink); background: var(--bn-page); }
 .st-bins .bn-tl-branch i { font-style: normal; color: var(--av-cyan); }
@@ -1046,9 +1052,8 @@ const TIMELINE_STYLE = `
 .st-bins .bn-tl-beam { fill: none; stroke: color-mix(in oklch, var(--av-cyan) 70%, transparent); stroke-width: 1.2; }
 .st-bins .bn-tl-beamglow { fill: none; stroke: color-mix(in oklch, var(--av-cyan) 20%, transparent); stroke-width: 7; filter: blur(4px); }
 .st-bins .bn-tl-beamend { fill: var(--av-cyan); }
-.st-bins :is(.bn-bin, .bn-chip).bn-tl-lit { border-color: var(--av-cyan) !important; box-shadow: 0 0 0 4px color-mix(in oklch, var(--av-cyan) 10%, transparent), 0 0 26px color-mix(in oklch, var(--av-cyan) 50%, transparent); }
-.st-bins .bn-chip.bn-tl-lit { background: var(--av-cyan) !important; }
-.st-bins :is(.bn-bin, .bn-chip).bn-tl-after { box-shadow: 0 0 0 1px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 45%), transparent), 0 0 14px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 25%), transparent); }
+.st-bins .bn-bin.bn-tl-lit { border-color: var(--av-cyan) !important; box-shadow: 0 0 0 4px color-mix(in oklch, var(--av-cyan) 10%, transparent), 0 0 26px color-mix(in oklch, var(--av-cyan) 50%, transparent); }
+.st-bins .bn-bin.bn-tl-after { box-shadow: 0 0 0 1px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 45%), transparent), 0 0 14px color-mix(in oklch, var(--av-cyan) calc(var(--tl-after, .5) * 25%), transparent); }
 .st-bins .bn-tl-card { position: absolute; right: 0; top: 0; z-index: 6; box-sizing: border-box; width: var(--tl-card); max-height: calc(100% - var(--tl-river, 240px)); overflow: auto; padding: 0 0 12px; display: flex; flex-direction: column; gap: 10px; border: 0; border-left: 1px solid var(--bn-hair); border-radius: 0; background: var(--bn-chrome); box-shadow: none; color: var(--bn-ink); font-size: 12.5px; line-height: 1.45; }
 .st-bins .bn-tl-card[hidden] { display: none; }
 .st-bins .bn-mapwrap.bn-tl-on.bn-tl-sidehid { --tl-card: 0px; --tl-band: 0px; }

@@ -149,7 +149,7 @@ export function pastSessionsAnswer(root: string, args: PastArgs): string {
       /* No map: steps by id. */
     }
     const sessions = ids.slice(0, limit).flatMap((id) => {
-      const one = pastSession(db, id, { events: eventsOf(db, id) });
+      const one = pastSession(db, id, { events: () => eventsOf(db, id) });
       if (!one) return [];
       return [
         {

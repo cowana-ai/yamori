@@ -375,6 +375,94 @@ test('changing the vault path does not move or delete notes until the founder co
   } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
+test('moveNotes picks a numbered backup name and archive folder instead of failing with EEXIST', { skip }, async () => {
+  const ctx = await setup();
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    await ctx.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Latest project copy.' });
+    const local = path.join(ctx.root, '.yamori', 'notes'), target = path.join(vault, 'Yamori', path.basename(ctx.root));
+    const today = new Date().toISOString().slice(0, 10);
+    fs.mkdirSync(path.join(target, 'Email helper'), { recursive: true });
+    fs.writeFileSync(path.join(target, 'Email helper', 'Answer.md'), 'Vault copy.\n');
+    fs.writeFileSync(path.join(target, 'Email helper', 'Answer (from project notes).md'), 'Earlier project copy.\n');
+    fs.mkdirSync(path.join(ctx.root, '.yamori', 'notes.moved-' + today), { recursive: true });
+    ctx.settings['obsidian.vaultPath'] = vault;
+    ctx.screen.settingsChanged();
+    const result = ctx.screen.moveNotes(ctx.item);
+    assert.ok(result.kept >= 1);
+    assert.equal(fs.readFileSync(path.join(target, 'Email helper', 'Answer (from project notes).md'), 'utf8'), 'Earlier project copy.\n');
+    assert.match(fs.readFileSync(path.join(target, 'Email helper', 'Answer (from project notes 2).md'), 'utf8'), /Latest project copy\./);
+    assert.equal(fs.existsSync(local), false);
+    assert.ok(fs.existsSync(path.join(ctx.root, '.yamori', 'notes.moved-' + today + '-2')));
+  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
+test('a linked worktree keeps its notes to itself: no folder in the vault, no question, nothing for git', { skip: skip || gitMissing }, async () => {
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-linked-')));
+  const main = path.join(base, 'shop'), linked = path.join(base, 'feature-x'), vault = path.join(base, 'vault'), shared = path.join(vault, 'Yamori', 'shop');
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Mina', '-c', 'user.email=mina@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+  fs.cpSync(FIXTURE, main, { recursive: true });
+  git(main, 'init', '-q', '-b', 'main'); git(main, 'add', '-A'); git(main, 'commit', '-q', '-m', 'Start');
+  git(main, 'worktree', 'add', '-q', '-b', 'feature-x', linked);
+  let owner, tree;
+  try {
+    // The main checkout writes the vault's folder.
+    owner = await setup({ root: main });
+    owner.settings['obsidian.vaultPath'] = vault;
+    owner.screen.settingsChanged();
+    await owner.send({ type: 'buildSystem' });
+    assert.equal(owner.last().vault.dir, shared);
+    const before = fs.readdirSync(shared, { recursive: true }).map(String).sort();
+    assert.ok(before.includes('System.md'));
+
+    // The worktree starts with notes of its own, then learns of the vault: it stays where it is.
+    tree = await setup({ root: linked });
+    await tree.send({ type: 'buildSystem' });
+    tree.settings['obsidian.vaultPath'] = vault;
+    tree.screen.settingsChanged();
+    await tree.send({ type: 'addNote', part: 'email-helper', stage: 'answer', text: 'Only on this branch.' });
+    const local = path.join(linked, '.yamori', 'notes'), state = tree.last();
+    assert.equal(state.vaultMove, undefined, 'never asked to move notes');
+    assert.equal(state.vaultSuggestion, undefined);
+    assert.deepEqual([state.vault.obsidian, state.vault.dir, state.vault.shared, state.vault.where], [false, local, shared, '.yamori/notes in this worktree']);
+    assert.match(fs.readFileSync(path.join(local, 'Email helper', 'Answer.md'), 'utf8'), /Only on this branch\./);
+    assert.deepEqual(fs.readdirSync(path.join(vault, 'Yamori')), ['shop'], 'no folder beside the shared one');
+    assert.deepEqual(fs.readdirSync(shared, { recursive: true }).map(String).sort(), before, 'and the shared one is as the main checkout left it');
+    tree.close();
+
+    // Opened again with the vault set from the start, and no notes yet: they ignore themselves.
+    fs.rmSync(local, { recursive: true });
+    tree = await setup({ root: linked });
+    tree.settings['obsidian.vaultPath'] = vault;
+    tree.screen.settingsChanged();
+    await tree.send({ type: 'syncNotes' });
+    assert.equal(tree.last().vaultMove, undefined);
+    assert.ok(fs.existsSync(path.join(local, 'System.md')));
+    assert.doesNotMatch(git(linked, 'status', '--porcelain', '-uall'), /\.yamori\/notes/);
+  } finally { tree?.close(); owner?.close(); removeTemp(base); }
+});
+
+test("moveNotes joins two logs of one day, those from before the markers too, and keeps what a person wrote in them", { skip }, async () => {
+  const ctx = await setup();
+  const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    const local = path.join(ctx.root, '.yamori', 'notes'), target = path.join(vault, 'Yamori', path.basename(ctx.root)), rel = path.join('Changes', '2026-12-27.md');
+    const old = (...lines) => ['---', 'type: changes', 'date: 2026-12-27', '---', '# What changed on 2026-12-27', '', ...lines, ''].join('\n');
+    fs.mkdirSync(path.join(target, 'Changes'), { recursive: true }); fs.mkdirSync(path.join(local, 'Changes'), { recursive: true });
+    fs.writeFileSync(path.join(target, rel), old('- 09:00 · Shop: Prices are rounded.', '- 12:00 · Shop: In both.', '', 'Ask Sam about this day.'));
+    fs.writeFileSync(path.join(local, rel), old('- 10:30 · Mail: Receipts are sent twice.', '  - Why: The first may fail.', '- 12:00 · Shop: In both.'));
+    ctx.settings['obsidian.vaultPath'] = vault;
+    ctx.screen.settingsChanged();
+    await ctx.send({ type: 'moveNotes' });
+    assert.equal(ctx.last().error, '');
+    assert.deepEqual(fs.readdirSync(path.join(target, 'Changes')), ['2026-12-27.md'], 'one log for the day');
+    assert.equal(fs.readFileSync(path.join(target, rel), 'utf8'), ['---', 'type: changes', 'date: 2026-12-27', '---', '<!-- yamori:start -->', '# What changed on 2026-12-27', '', '- 09:00 · Shop: Prices are rounded.', '- 10:30 · Mail: Receipts are sent twice.', '  - Why: The first may fail.', '- 12:00 · Shop: In both.', '<!-- yamori:end -->', '', 'Ask Sam about this day.', ''].join('\n'));
+    assert.match(ctx.last().notice, /1 day’s log was joined with the one there/);
+  } finally { ctx.cleanup(); fs.rmSync(vault, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+});
+
 test("moveNotes copies only what a person wrote: Yamori's own notes are rewritten in place, not kept twice", { skip }, async () => {
   const ctx = await setup();
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-vault-'));
@@ -1244,6 +1332,38 @@ test('layered map: a cold call tree never delays the System layer; edges wait fo
   } finally { ctx.cleanup(); }
 });
 
+test('a step answers at once while its part\'s calls are still read, and once more with them; steps of one file share one parse', { skip }, async () => {
+  const ctx = await setup();
+  try {
+    await ctx.send({ type: 'buildSystem' });
+    Object.assign(ctx.settings, { 'map.layered': true, 'map.bins': true });
+    const part = 'email-helper', rows = ctx.item.db.steps(part), at = row => ({ type: 'map/step', part, stage: row.stage_id, position: row.position });
+    const row = rows.find(one => one.file.endsWith('.py') && one.line_start && rows.some(other => other !== one && other.file === one.file && other.line_start)), next = rows.find(one => one !== row && one.file === row.file && one.line_start);
+    const answers = req => ctx.posted.filter(message => message.type === 'map/step' && message.req === req);
+    ctx.item.callLinks = {}; ctx.item.stepLogic = undefined;
+    const read = ctx.map.readSource; let reads = 0;
+    ctx.map.readSource = async (...args) => { reads++; await new Promise(resolve => setTimeout(resolve, 60)); return read(...args); };
+    await Promise.all([ctx.send({ ...at(row), req: 1 }), ctx.send({ ...at(next), req: 2 })]);
+    assert.deepEqual([answers(1).length, answers(2).length], [1, 1], 'not after the calls');
+    assert.equal(answers(1)[0].symbol, row.symbol);
+    for (let wait = 0; wait < 100 && !(answers(1).length === 2 && answers(2).length === 2); wait++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([answers(1).length, answers(2).length], [2, 2], 'and again with them');
+    assert.equal(reads, new Set(ctx.item.callLinks[part].tree.nodes.map(node => node.file)).size || reads, 'one reading of the calls serves both');
+    // Known by now: one answer, nothing parsed.
+    const parses = ctx.item.stepTrees.parses, files = new Set(rows.map(one => one.file));
+    assert.ok(parses <= files.size, parses + ' parses for ' + files.size + ' files');
+    await ctx.send({ ...at(row), req: 3 }); await ctx.send({ ...at(next), req: 4, ahead: true });
+    assert.deepEqual([answers(3).length, answers(4).length, ctx.item.stepTrees.parses], [1, 1, parses]);
+    const same = ({ req, ...rest }) => rest;
+    assert.deepEqual(same(answers(3)[0]), same(answers(1)[1]));
+    // The file changed: read again.
+    const file = path.join(ctx.root, row.file);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + '\n# later\n');
+    await ctx.send({ ...at(row), req: 5 });
+    assert.equal(ctx.item.stepTrees.parses, parses + 1);
+  } finally { ctx.cleanup(); }
+});
+
 test('the map view (Expand all, zoom, open frames) is saved per part in .yamori and comes back with the System layer', { skip }, async () => {
   const ctx = await setup();
   try {
@@ -1619,14 +1739,30 @@ test('map/asset reads one project file for the reader, refuses others, and opens
     assert.deepEqual([last().req, last().status, last().text, last().truncated], [61, 'found', '# Guide\n\nRead me.\n', false]);
     await ctx.send({ type: 'map/asset', req: 62, file: 'docs/logo.bin' });
     assert.equal(last().status, 'binary', 'not text: the editor opens it');
-    for (const [req, file] of [[63, '../outside.md'], [64, '.git/config'], [65, 'docs/missing.md'], [66, 'node_modules/x/README.md']]) {
-      await ctx.send({ type: 'map/asset', req, file });
-      assert.deepEqual([last().req, last().status, last().text], [req, 'missing', undefined], file);
+    // Notes on a change are prose for people; what else starts with a dot is said to be hidden, never read.
+    for (const [file, text] of [['.changeset/new.md', 'What is new.\n'], ['.changeset/config.json', '{}'], ['.changeset/.env.md', 'KEY=1'], ['.env', 'KEY=1'], ['.yamori/a.md', 'x'], ['docs/.changeset/a.md', 'x'], ['.changeset/deep/a.md', 'x']]) {
+      fs.mkdirSync(path.dirname(path.join(ctx.root, file)), { recursive: true });
+      fs.writeFileSync(path.join(ctx.root, file), text);
+    }
+    fs.symlinkSync('../.env', path.join(ctx.root, '.changeset', 'link.md'));
+    await ctx.send({ type: 'map/asset', req: 63, file: '.changeset/new.md' });
+    assert.deepEqual([last().req, last().status, last().text], [63, 'found', 'What is new.\n']);
+    for (const [status, file] of [['missing', '../outside.md'], ['missing', '.changeset/../../outside.md'], ['missing', 'docs/missing.md'], ['missing', '.changeset/missing.md'],
+      ...['.git/config', '.env', '.yamori/a.md', 'node_modules/x/README.md', '.changeset/config.json', '.changeset/.env.md', '.changeset/deep/a.md', 'docs/.changeset/a.md', '.changeset/link.md'].map(file => ['hidden', file])]) {
+      await ctx.send({ type: 'map/asset', req: 64, file });
+      assert.deepEqual([last().file, last().status, last().text], [file, status, undefined], file);
     }
     let opened;
     ctx.map.openReferenceAsset = async (_entry, file) => { opened = file; };
     await ctx.send({ type: 'map/asset', req: 67, file: 'docs/guide.md', open: true });
     assert.deepEqual([last().status, opened], ['opened', 'docs/guide.md']);
+    // The person's own editor may show a hidden one, never git's own files or one outside the project.
+    await ctx.send({ type: 'map/asset', req: 67, file: '.env', open: true });
+    assert.deepEqual([last().status, last().text, opened], ['opened', undefined, '.env']);
+    for (const file of ['.git/config', '../outside.md']) {
+      await ctx.send({ type: 'map/asset', req: 67, file, open: true });
+      assert.ok(['hidden', 'missing'].includes(last().status) && opened === '.env', file);
+    }
     // The parts layer carries the static links, and the wiring is kept for the next request.
     await ctx.send({ type: 'map/parts', req: 68 });
     const parts = ctx.posted.findLast(message => message.type === 'map/parts');

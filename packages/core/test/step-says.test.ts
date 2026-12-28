@@ -22,6 +22,9 @@ test('a comment that says what the step does is its sentence; one that says some
     ['Return the price of an order.', 'Returns the price of an order.'],
     ['The files an edit changed (as given), each with `text`.', 'Works out the files an edit changed (as given).'],
     ['What the shop at `place` sells; undefined when it is closed.', 'Works out what the shop sells.'],
+    // A rule, not something it frees.
+    ['Free delivery from 50, 5 below that.', 'Free delivery from 50, 5 below that.'],
+    ['Free the seats of a room.', 'Frees the seats of a room.'],
     ['Whether an order can still be changed.', 'Works out whether an order can still be changed.'],
     ['Orders whose payment failed, the latest first.', 'Works out orders whose payment failed, the latest first.'],
     // About the code, not what it does.

@@ -25,7 +25,7 @@ import os from 'node:os';
 import { sentences as split, stripCode } from '../agentwatch/claims.ts';
 import { sentencesOf } from '../agentwatch/detect/sentences.ts';
 import { AGENT_NAMES, baseName, quote, runPassed, sessionView } from '../agentwatch/detect/view.ts';
-import { parseTestOutput } from '../agentwatch/parsers/commands.ts';
+import { countsOf } from '../agentwatch/parsers/commands.ts';
 import type { Agent, AgentEvent, Sentence } from '../agentwatch/types.ts';
 import type { FileChange } from '../history/capture.ts';
 import { wordsOf } from '../history/evidence.ts';
@@ -218,10 +218,16 @@ export function problemsOf(input: ProblemInput): Problem[] {
     if (evidence.length) found.push({ ...problem, evidence });
   };
   const runs = events.filter((event) => event.kind === 'run' && event.exit !== undefined);
+  // Every failure is compared with every later run: a command is put in its plain form once.
+  const plainCommands = new Map<string, string>();
+  const commandOf = (run: AgentEvent) => {
+    const cmd = run.cmd ?? '';
+    const known = plainCommands.get(cmd) ?? sameCommand(cmd);
+    plainCommands.set(cmd, known);
+    return known;
+  };
   const testRun = (event: AgentEvent) =>
-    event.kind === 'run' &&
-    event.exit !== undefined &&
-    (!!event.isTest || parseTestOutput(event.outputTail ?? '').passed !== undefined);
+    event.kind === 'run' && event.exit !== undefined && (!!event.isTest || countsOf(event).passed !== undefined);
   const claimsSaid = events.filter((event) => event.kind === 'claim' && event.text);
   const last = claimsSaid.at(-1);
   const asked = wordsOf(
@@ -361,18 +367,13 @@ export function problemsOf(input: ProblemInput): Problem[] {
             runPassed(other) === true &&
             (testRun(run)
               ? testRun(other)
-              : sameCommand(other.cmd ?? '') === sameCommand(run.cmd ?? '') ||
+              : commandOf(other) === commandOf(run) ||
                 CHECK.exec(one(other.cmd ?? ''))?.[0]?.trim() === CHECK.exec(cmd)?.[0]?.trim()),
         );
         if (cleared) continue;
         // Later failures of the same command are one problem (the last one).
-        if (
-          later.some(
-            (other) => sameCommand(other.cmd ?? '') === sameCommand(run.cmd ?? '') && runPassed(other) === false,
-          )
-        )
-          continue;
-        const counts = parseTestOutput(run.outputTail ?? '');
+        if (later.some((other) => commandOf(other) === commandOf(run) && runPassed(other) === false)) continue;
+        const counts = countsOf(run);
         const errorLine = (run.outputTail ?? '')
           .split('\n')
           .find((line) => ERROR_LINE.test(line))
@@ -394,8 +395,7 @@ export function problemsOf(input: ProblemInput): Problem[] {
         .find((line) => ERROR_LINE.test(line))
         ?.trim();
       if (!errorLine) continue;
-      if (later.some((other) => sameCommand(other.cmd ?? '') === sameCommand(run.cmd ?? '') && other.exit === 0))
-        continue;
+      if (later.some((other) => commandOf(other) === commandOf(run) && other.exit === 0)) continue;
       const said = claimsSaid.filter((claim) => claim.seq > run.seq).some((claim) => MENTIONED.test(claim.text ?? ''));
       if (said) continue;
       add({
@@ -615,9 +615,13 @@ export function problemsOf(input: ProblemInput): Problem[] {
       JSON.stringify(
         (event.hunks ?? []).map((hunk) => (swap ? [hunk.added, hunk.removed] : [hunk.removed, hunk.added])),
       );
-    const undone = list.filter(
-      (event, index) => index > 0 && list.slice(0, index).some((earlier) => key(earlier, true) === key(event)),
-    );
+    // What would undo each edit so far.
+    const undoes = new Set<string>();
+    const undone = list.filter((event) => {
+      const back = undoes.has(key(event));
+      undoes.add(key(event, true));
+      return back;
+    });
     if (undone.length >= 2)
       add({
         kind: 'loop',

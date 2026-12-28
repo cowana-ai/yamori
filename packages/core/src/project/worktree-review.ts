@@ -65,7 +65,7 @@ const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 /** What a session's log shows about its work; undefined when it is not on record. */
 export function sessionSignals(db: Database, id: string): SessionSignals | undefined {
   const events = eventsOf(db, id);
-  const one = pastSession(db, id, { events });
+  const one = pastSession(db, id, { events: () => events });
   if (!one) return undefined;
   const last = events.filter((event) => event.kind === 'run' && event.isTest && event.exit !== undefined).at(-1);
   return {

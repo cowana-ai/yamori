@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { agentLink } from '../src/agentwatch/link.ts';
-import { commitSession, pastSession } from '../src/agentwatch/past.ts';
+import { commitSession, pastSession, problemsKnown } from '../src/agentwatch/past.ts';
 import { sessionsAt, stepsOfEvent, syncStepTouches } from '../src/agentwatch/step-touches.ts';
 import { AgentStore } from '../src/agentwatch/store.ts';
 import type { AgentEvent, Hunk } from '../src/agentwatch/types.ts';
@@ -379,5 +379,35 @@ test('the link answers map/pastSessions and map/commitSession through the map ch
   await kept.request({ type: 'agentView/versions', sessionId: 'nope' });
   assert.deepEqual(answers.at(-1), { sessionId: 'nope', error: 'Yamori history has no snapshots of this session.' });
   kept.stop(false);
+  store.close();
+});
+
+test('a session is searched for problems once, until its log says more; a list that only counts them can take a count from a moment ago', () => {
+  const base = temp();
+  const store = new AgentStore(base, path.join(base, 'yamori.db'));
+  session(store, 'long');
+  const events = [
+    event('long', 1, { kind: 'prompt', text: 'Fix the build' }),
+    event('long', 2, { kind: 'run', cmd: 'npm test', exit: 1, isTest: true, outputTail: '# pass 3\n# fail 1' }),
+  ];
+  store.putEvents('long', events);
+  let reads = 0;
+  const read = () => {
+    reads++;
+    return store.events('long', { limit: 100 });
+  };
+  const first = pastSession(store.db, 'long', { events: read });
+  assert.equal(first?.problems.length, 1);
+  assert.deepEqual(pastSession(store.db, 'long', { events: read }), first);
+  assert.equal(reads, 1);
+  store.putEvents('long', [
+    event('long', 3, { kind: 'run', cmd: 'npm test', exit: 0, isTest: true, outputTail: '# pass 4\n# fail 0' }),
+  ]);
+  assert.equal(problemsKnown(store.db, 'long'), false);
+  assert.equal(problemsKnown(store.db, 'long', 60_000), true);
+  assert.equal(pastSession(store.db, 'long', { events: read, within: 60_000 })?.problems.length, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual(pastSession(store.db, 'long', { events: read })?.problems, []);
+  assert.equal(reads, 2);
   store.close();
 });

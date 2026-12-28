@@ -3,7 +3,7 @@
 // its schema, exit codes are right, and costly commands with no terminal and no --yes
 // exit 5 having called nothing. Provider CLIs are fakes that record being run.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -410,6 +410,19 @@ test('yamori --root <dir> mcp serves the lean tools through the command line', {
 test('yamori serve shows the map page on this machine, and only to that page', { skip }, async () => {
   // A port fetch will open: not one of its refused ports (5060, 5061, 6000, 6665-6669, …).
   const ctx = await mapped();
+  // A feature in a worktree of its own, and an Orca that takes its time to answer about it.
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      cwd: ctx.root,
+      stdio: 'ignore',
+    });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'start', '--allow-empty');
+  git('worktree', 'add', '-q', '-b', 'refunds', path.join(ctx.home, 'refunds'));
+  fs.mkdirSync(ctx.home, { recursive: true });
+  const slow = path.join(ctx.home, 'slow-orca.mjs');
+  fs.writeFileSync(slow, `#!${process.execPath}\nsetTimeout(() => console.log("{}"), 6000);\n`, { mode: 0o755 });
   const child = spawn(
     process.execPath,
     [BIN, '--root', ctx.root, 'serve', '--port', String(41000 + (process.pid % 900))],
@@ -420,7 +433,8 @@ test('yamori serve shows the map page on this machine, and only to that page', {
         HOME: ctx.home,
         USERPROFILE: ctx.home,
         APPDATA: ctx.home,
-        PATH: path.join(ctx.home, 'no-bin'),
+        PATH: '/usr/bin:/bin',
+        YAMORI_ORCA_PATH: slow,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     },
@@ -460,6 +474,15 @@ test('yamori serve shows the map page on this machine, and only to that page', {
         .status,
       204,
     );
+    // What is asked is received at once, however long the answer takes: a browser has few connections to
+    // spare, and the next click needs one.
+    const began = Date.now();
+    await fetch(new URL('/msg', url), {
+      method: 'POST',
+      headers: { 'x-yamori': token },
+      body: '{"type":"map/worktreeAgents","req":1,"names":["refunds"]}',
+    });
+    assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
   } finally {
     child.kill();
     await new Promise((resolve) => (child.exitCode === null ? child.once('exit', resolve) : resolve(undefined)));

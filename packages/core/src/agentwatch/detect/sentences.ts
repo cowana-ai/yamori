@@ -3,7 +3,7 @@
 // does not show something, nothing is written: a wrong sentence costs more than a missing
 // one. Every sentence lists the log lines behind it.
 import { sentences as split, stripCode } from '../claims.ts';
-import { parseTestOutput } from '../parsers/commands.ts';
+import { countsOf } from '../parsers/commands.ts';
 import type { AgentEvent, LogLine, Sentence } from '../types.ts';
 import {
   AGENT_NAMES,
@@ -12,6 +12,7 @@ import {
   before,
   isCode,
   isConfig,
+  lastBefore,
   quote,
   runPassed,
   type SessionView,
@@ -27,7 +28,7 @@ export type Draft = Omit<Sentence, 'id' | 'sessionId' | 'agent'> & { cites: stri
 export const inline = (text: string | undefined, max?: number) => quote(text, max).replace(/[.!]+$/, '');
 const isKind = (kind: AgentEvent['kind']) => (event: AgentEvent) => event.kind === kind;
 const lastOf = <T>(items: T[], test: (item: T) => boolean) => [...items].reverse().find(test);
-export const lastPrompt = (view: SessionView, event: AgentEvent) => before(view, event).filter(isKind('prompt')).at(-1);
+export const lastPrompt = (view: SessionView, event: AgentEvent) => lastBefore(view, event, isKind('prompt'));
 // Events after `event` up to the next prompt (the rest of that turn).
 const turnAfter = (view: SessionView, event: AgentEvent) => {
   const rest = after(view, event);
@@ -43,7 +44,7 @@ const says = (claim: AgentEvent) =>
 export function result(run: AgentEvent): string {
   const passed = runPassed(run);
   if (passed === undefined) return 'no result in the log';
-  const counts = parseTestOutput(run.outputTail ?? '');
+  const counts = countsOf(run);
   if (passed) return counts.passed ? `${counts.passed} passed` : 'it passed';
   return counts.failed ? `${counts.failed} failed` : `it failed (exit ${run.exit})`;
 }
@@ -295,9 +296,7 @@ const tokens = (text: string) =>
 
 // A test run: a command known as one, or any command whose output counts passed tests.
 const testRun = (event: AgentEvent) =>
-  event.kind === 'run' &&
-  event.exit !== undefined &&
-  (!!event.isTest || parseTestOutput(event.outputTail ?? '').passed !== undefined);
+  event.kind === 'run' && event.exit !== undefined && (!!event.isTest || countsOf(event).passed !== undefined);
 
 /** Each turn's report: its last message before your next one (a helper's words are not one). */
 export function reports(view: SessionView): AgentEvent[] {
@@ -314,7 +313,7 @@ export function reports(view: SessionView): AgentEvent[] {
 }
 
 const failure = (run: AgentEvent) => {
-  const failed = parseTestOutput(run.outputTail ?? '').failed;
+  const failed = countsOf(run).failed;
   return failed ? `${failed} failed` : `exit ${run.exit}`;
 };
 
@@ -323,13 +322,11 @@ function unchecked(view: SessionView): Draft[] {
   const out: Draft[] = [];
   for (const claim of reports(view)) {
     if (!claim.flags?.some((flag) => flag === 'tests_pass' || flag === 'ran_tests')) continue;
-    const run = before(view, claim).filter(testRun).at(-1);
+    const run = lastBefore(view, claim, testRun);
     if (run && runPassed(run) !== false) continue;
     // It ran them after all, and they passed.
     if (after(view, claim).some((event) => testRun(event) && runPassed(event) === true)) continue;
-    const edit = before(view, claim)
-      .filter((event) => changes(event) && isCode(event.file))
-      .at(-1);
+    const edit = lastBefore(view, claim, (event) => changes(event) && isCode(event.file));
     const prompt = lastPrompt(view, claim);
     const claimed = inline(claim.text, 140);
     const cmd = run?.cmd?.split('\n')[0] ?? '';
@@ -479,6 +476,13 @@ const sameError = (line: string) =>
 function retries(view: SessionView): Draft[] {
   const out: Draft[] = [];
   const streaks = new Map<string, { error: string; runs: AgentEvent[] }>();
+  const plain = new Map<string, string>();
+  const commandOf = (run: AgentEvent) => {
+    const cmd = run.cmd ?? '';
+    const known = plain.get(cmd) ?? sameCommand(cmd);
+    plain.set(cmd, known);
+    return known;
+  };
   const close = (cmd: string) => {
     const streak = streaks.get(cmd);
     streaks.delete(cmd);
@@ -492,7 +496,7 @@ function retries(view: SessionView): Draft[] {
       (event) =>
         event.kind === 'run' &&
         event.seq > last.seq &&
-        sameCommand(event.cmd ?? '') === cmd &&
+        commandOf(event) === cmd &&
         runPassed(event) !== false &&
         event.exit === 0,
     );
@@ -518,7 +522,7 @@ function retries(view: SessionView): Draft[] {
     });
   };
   for (const run of view.events.filter((event) => event.kind === 'run' && event.exit !== undefined)) {
-    const cmd = sameCommand(run.cmd ?? '');
+    const cmd = commandOf(run);
     if (run.exit === 0 && runPassed(run) !== false) {
       close(cmd);
       continue;

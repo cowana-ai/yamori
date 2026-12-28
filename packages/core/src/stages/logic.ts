@@ -25,7 +25,8 @@ type Tree = { rootNode: Node; delete?: () => void };
 type Def = { name: string; kind: string; line: number; start?: number; end?: number };
 
 export type DecisionKind = 'choice' | 'table' | 'limit' | 'check' | 'retry' | 'parallel';
-export type Decision = { kind: DecisionKind; line: number; end: number; text: string; cases?: { when: string; outcome: string }[] };
+// known: what the file itself says a name in the condition stands for (MAX_TEXT is 4000).
+export type Decision = { kind: DecisionKind; line: number; end: number; text: string; cases?: { when: string; outcome: string }[]; known?: { name: string; value: string }[] };
 export type FnCall = { key: string; line: number; inner?: true };
 export type FnLogic = {
   key: string;
@@ -385,6 +386,33 @@ function tablesOf(root: Node): Map<string, Table> {
   (tables as any).read = read;
   return tables;
 }
+// Names in capitals the top of a file gives one plain value, and never another: MAX_TEXT = 4000, LIMITS = { depth: 4 }.
+const CAPITALS = /^[A-Z][A-Z0-9_]{2,}$/;
+function constantsOf(root: Node): Map<string, string> {
+  const out = new Map<string, string>(), twice = new Set<string>();
+  const plain = (node: Node | null): string | undefined => {
+    if (!node) return undefined;
+    if (/^(integer|float|number)$/.test(node.type)) return /^[\d_.]+$/.test(node.text) ? node.text.replace(/_/g, '') : undefined;
+    const text = /string/.test(node.type) ? stringValue(node) : undefined;
+    return text && text.length <= 40 && !text.includes('[') ? text : undefined;
+  };
+  const keep = (name: string, value: Node | null) => {
+    const own = plain(value);
+    if (out.has(name) || twice.has(name)) { out.delete(name); twice.add(name); } else if (own !== undefined) out.set(name, own); else twice.add(name);
+  };
+  const read = (name: Node | null, value: Node | null) => {
+    if (name?.type !== 'identifier' || !value || !CAPITALS.test(name.text)) return;
+    keep(name.text, value);
+    const inner = value.type === 'as_expression' || value.type === 'satisfies_expression' ? value.namedChildren[0] : value;
+    if (inner?.type === 'object') for (const pair of inner.namedChildren) if (pair.type === 'pair' && field(pair, 'key')?.type === 'property_identifier') keep(name.text + '.' + field(pair, 'key')?.text, field(pair, 'value'));
+  };
+  for (const child of root.namedChildren) {
+    const inner = child.type === 'export_statement' ? field(child, 'declaration') : child.type === 'expression_statement' ? child.namedChildren[0] : child;
+    if (inner?.type === 'assignment') read(field(inner, 'left'), field(inner, 'right'));
+    if (inner?.type === 'lexical_declaration' && /^const\b/.test(inner.text)) for (const one of inner.namedChildren) if (one.type === 'variable_declarator') read(field(one, 'name'), field(one, 'value'));
+  }
+  return out;
+}
 function valueWords(value: Node): string {
   const text = stringValue(value);
   if (text !== undefined) return clip(text, 40);
@@ -403,7 +431,17 @@ export function decisionsIn(root: Node): Found[] {
   const consumed = new Set<string>();
   const tables = tablesOf(root);
   const readTable = (tables as any).read as (node: Node) => Table | undefined;
-  const push = (decision: Omit<Found, 'at'>, at: Node) => found.push({ ...decision, text: clip(decision.text), at: lineOf(at) });
+  const constants = constantsOf(root);
+  // `conds`: what is asked, for the values behind its names.
+  const knownIn = (conds: (Node | null | undefined)[]) => {
+    const names = new Set<string>();
+    if (constants.size) for (const cond of conds) if (cond && /[A-Z]{3}/.test(cond.text)) for (const name of cond.text.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '').match(/(?<![\w.])[A-Z][A-Z0-9_]{2,}(?:\.\w+)?/g) ?? []) if (constants.has(name)) names.add(name);
+    return [...names].slice(0, 4).map(name => ({ name, value: constants.get(name) as string }));
+  };
+  const push = (decision: Omit<Found, 'at'>, at: Node, conds: (Node | null | undefined)[] = []) => {
+    const known = knownIn(conds);
+    found.push({ ...decision, text: clip(decision.text), ...(known.length ? { known } : {}), at: lineOf(at) });
+  };
   // A chain of if / elif / else (JS: else if), as cases.
   const chainOf = (node: Node) => {
     const cases: { cond?: Node; body: Node | null }[] = [{ cond: field(node, 'condition') || undefined, body: field(node, 'consequence') }];
@@ -447,7 +485,7 @@ export function decisionsIn(root: Node): Found[] {
     const kind: DecisionKind = real.some(limitLike) ? 'limit' : 'choice';
     const lead = kind === 'limit' && list.length <= 2 ? `When ${list[0]?.when}: ${list[0]?.outcome}` : subject ? `Chooses by ${say(field(real[0]?.type === 'parenthesized_expression' ? real[0].namedChildren[0] as Node : real[0] as Node, 'left') || (real[0] as Node).namedChildren[0]) || nameWords(subject)}` : `Chooses between ${list.length} ways`;
     const text = kind === 'limit' && list.length <= 2 ? lead + (list[1] ? ` · otherwise ${list[1].outcome}` : '') : lead + ': ' + list.slice(0, 4).map(item => `${item.when} → ${item.outcome}`).join(' · ') + (list.length > 4 ? ` · +${list.length - 4}` : '');
-    push({ kind, line: lineOf(node), end: tail ? endOf(tail) : endOf(node), text, cases: list.slice(0, 10) }, node);
+    push({ kind, line: lineOf(node), end: tail ? endOf(tail) : endOf(node), text, cases: list.slice(0, 10) }, node, real);
     return true;
   };
 
@@ -465,11 +503,11 @@ export function decisionsIn(root: Node): Found[] {
         const message = messageOf(first);
         if (message) {
           const when = cond ? say(cond) || code(cond, 60) : '';
-          push({ kind: 'check', line: lineOf(node), end: endOf(node), text: `Rejects when ${when}: "${clip(message, 110)}"` }, node);
+          push({ kind: 'check', line: lineOf(node), end: endOf(node), text: `Rejects when ${when}: "${clip(message, 110)}"` }, node, [cond]);
           continue;
         }
       }
-      if (cond && limitLike(cond) && !TRIVIAL.test(outcomeOf(body))) { push({ kind: 'limit', line: lineOf(node), end: endOf(node), text: `When ${say(cond) || code(cond, 60)}: ${outcomeOf(body)}`, cases: [{ when: say(cond) || code(cond, 60), outcome: outcomeOf(body) }] }, node); continue; }
+      if (cond && limitLike(cond) && !TRIVIAL.test(outcomeOf(body))) { push({ kind: 'limit', line: lineOf(node), end: endOf(node), text: `When ${say(cond) || code(cond, 60)}: ${outcomeOf(body)}`, cases: [{ when: say(cond) || code(cond, 60), outcome: outcomeOf(body) }] }, node, [cond]); continue; }
     }
     if (t === 'block' || t === 'statement_block') {
       const stmts = statementsOf(node);
@@ -503,7 +541,7 @@ export function decisionsIn(root: Node): Found[] {
       // something either way ({...g, color} or g) is not one.
       const left = say(a), right = say(b);
       if (!left || !right || left === right || [a, b].some(side => /^jsx_/.test(side.type))) continue;
-      push({ kind: limitLike(cond) ? 'limit' : 'choice', line: lineOf(node), end: endOf(node), text: `When ${say(cond) || code(cond, 60)}: ${left} · otherwise ${right}`, cases: [{ when: say(cond) || code(cond, 60), outcome: left }, { when: 'otherwise', outcome: right }] }, node);
+      push({ kind: limitLike(cond) ? 'limit' : 'choice', line: lineOf(node), end: endOf(node), text: `When ${say(cond) || code(cond, 60)}: ${left} · otherwise ${right}`, cases: [{ when: say(cond) || code(cond, 60), outcome: left }, { when: 'otherwise', outcome: right }] }, node, [cond]);
     }
     // match / switch with two cases or more.
     if (t === 'match_statement' || t === 'switch_statement') {

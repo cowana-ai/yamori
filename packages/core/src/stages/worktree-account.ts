@@ -128,6 +128,7 @@ Write a list, at most ${ACCOUNT_LIMITS.lines} lines; fewer is better. The change
 
 How to write:
 - At most 16 words, the way you would say it to someone sitting next to you. Present tense. Name who or what acts ("A student pays 5% less for a short plan.", "A refund over 100 waits until a person approves it.").
+- Never leave a vague word alone (keywords, merges, roles, data): say which keywords, what is merged into what, which roles.
 - Say what is different, not that something changed. Never "Works out…", "Handles…", "Updates the…" or "Improves…".
 - Never a file, folder, function or variable name, a path, or code. No words only a programmer knows (function, parameter, log, hook, schema, parser, cache, diff, repo, worktree, CLI, API, JSON): say what it means instead, such as "another copy of the project".
 - No praise or blame. Nothing the facts below do not show. The code is right where a commit or a document says otherwise.
@@ -150,12 +151,12 @@ const count = (text: string) => text.split(/\s+/).filter(Boolean).length;
 // Two words with a slash are a place among files, but for these.
 const EITHER = /\b(?:and\/or|on\/off|yes\/no|either\/or|\d+\/\d+)\b/gi;
 /** Whether a sentence can be shown to someone who does not read code. */
-export function plain(text: string, names: string[] = []): boolean {
+export function plain(text: string, names: string[] = [], { least, words: most } = { least: ACCOUNT_LIMITS.least, words: ACCOUNT_LIMITS.words }): boolean {
   const words = count(text);
   const low = text.toLowerCase();
   return (
-    words >= ACCOUNT_LIMITS.least &&
-    words <= ACCOUNT_LIMITS.words &&
+    words >= least &&
+    words <= most &&
     !codey(text) &&
     !/\w[/\\]\w/.test(text.replace(EITHER, '')) &&
     !names.some((name) => low.includes(name.toLowerCase()))

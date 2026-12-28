@@ -166,7 +166,7 @@ test('the words: a pair for each change, asked once, a sentence with a code name
         ],
       });
     };
-    assert.match(task.prompt, /at most 10 words: it is one line of a list/);
+    assert.match(task.prompt, /at most 12 words: it is one line of a list/);
     const words = await changeWords({ root: repo.root, name: 'students', changes, ask, home });
     assert.deepEqual(words, {
       'src/price.ts#withDiscount': { was: 'Shorter plans cost the full amount', now: 'Shorter plans get 5% off' },

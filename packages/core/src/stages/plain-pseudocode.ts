@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { repoId } from '../history/capture.ts';
+import { FRIENDLY } from './friendly.ts';
 import { homeDir } from '../paths.ts';
 
 export type PlainLine = { text: string; depth: number; from: number; to: number };
@@ -66,6 +67,8 @@ export function plainTask(input: PlainInput): { prompt: string; schema: typeof P
     ...(input.context?.types || []).slice(0, PLAIN_LIMITS.shown).map(type => `A type it is given:\n${type.split('\n').slice(0, PLAIN_LIMITS.typeLines).join('\n')}`),
   ].filter(Boolean).join('\n');
   const prompt = `Write pseudocode in plain words for one function of a program. The reader does not read code and is building a picture of how the program works: every line must leave them less unsure, never more.
+
+${FRIENDLY}
 
 Shape:
 0. WHY: one or two lines first, the purpose it serves in the whole program: what a person is doing when it runs (from how they get to it, below) and what its result is used for next (from what its result becomes, below). "WHY: so the receipt the customer gets shows what they paid and what they still owe". Not a summary of its steps.

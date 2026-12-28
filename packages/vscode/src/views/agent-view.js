@@ -175,7 +175,6 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     Object.assign(glow.style, { left: -w * .9 + 'px', top: -ht * .9 + 'px', width: w * 1.8 + 'px', height: ht * 1.8 + 'px' });
     Object.assign(cone.style, { top: -ht * .9 + 'px', width: w * 1.6 + 'px', height: ht * 1.8 + 'px' });
     Object.assign(body.style, { left: -w * .45 + 'px', top: -ht * .55 + 'px', width: w + 'px', height: ht + 'px', backgroundImage: 'url("' + sheet(tint) + '")', backgroundSize: KEYS.length * 100 + '% 100%' });
-    label.style.top = ht * .6 + 'px';
     return { node: h('div', { class: 'bn-av-gk', 'aria-hidden': 'true' }, glow, cone, body, label), glow, cone, body, label, px, tint, frame: '', text: '', seg: undefined, next: undefined, since: 0, x: 0, y: 0 };
   }
   function render(g, t) {
@@ -191,9 +190,11 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     g.cone.style.opacity = String(P.cone ? P.cone * .7 : 0);
     g.cone.style.transform = 'rotate(' + (P.angle + (P.flip === -1 ? 180 : 0)).toFixed(1) + 'deg)';
     // Words only while it is doing something; waiting or done, its bin's badge and the
-    // panel say the rest (a label there would cover the next bin).
+    // panel say the rest.
     const text = ['crawl', 'decide', 'done', 'rest'].includes(seg.s) ? '' : seg.label || '';
     if (text !== g.text) { g.text = text; g.label.replaceChildren(text); g.label.className = 'bn-av-gklabel' + (seg.tone ? ' ' + seg.tone : '') + (text ? '' : ' empty'); }
+    // On the first half of its walk along a bin the words go ahead of it, then behind: over their own bin.
+    if (text) g.node.classList?.toggle('ahead', !!seg.path && P.x < (seg.path[0][0] + seg.path[1][0]) / 2);
   }
 
   // --- what the payload says at a time T (live: now) ----------------------------------
@@ -272,7 +273,7 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     for (const g of geckos.values()) drop(g.node);
     geckos.clear();
     for (const node of nodes()?.values?.() || []) {
-      for (const old of node.querySelectorAll?.('.bn-av-line, .bn-av-badge') || []) drop(old);
+      for (const old of node.querySelectorAll?.('.bn-av-line, .bn-av-nums') || []) drop(old);
       node.classList?.remove('bn-av-lit', 'bn-av-warm', 'bn-av-dim', 'bn-av-has');
     }
     if (layer) { drop(layer); layer = undefined; }
@@ -744,17 +745,19 @@ function createAgentView({ h, s, el, world, nodes, partName, send, still, frames
     // One badge per problem on a bin.
     for (const item of hushed() ? [] : shown()) for (const key of binsOf(item)) { if (!badges.has(key)) badges.set(key, []); if (!badges.get(key).includes(item)) badges.get(key).push(item); }
     for (const [key, node] of shownNodes) {
-      for (const old of node.querySelectorAll?.('.bn-av-line, .bn-av-badge') || []) drop(old);
+      for (const old of node.querySelectorAll?.('.bn-av-line, .bn-av-nums') || []) drop(old);
       const items = badges.get(key) || [];
       node.classList.remove('bn-av-lit', 'bn-av-dim', 'bn-av-has');
       node.classList.toggle('bn-av-warm', items.length > 0);
       if (key.startsWith('step:') || !items.length) continue;
-      const head = node.querySelector?.('.bn-head') || node;
+      // One group, so a card's numbers stay side by side wherever its header puts them.
+      const group = h('span', { class: 'bn-av-nums' });
       for (const item of items.slice(0, 3)) {
         const badge = h('button', { type: 'button', class: 'bn-av-badge' + (selected === item.id ? ' sel' : ''), 'aria-label': 'Problem ' + numberOf(item) + ': ' + item.sentence }, String(numberOf(item)));
         badge.addEventListener('click', event => { event.stopPropagation?.(); select(item.id); });
-        head.append(badge);
+        group.append(badge);
       }
+      (node.querySelector?.('.bn-head') || node).append(group);
     }
     return new Map(shownNodes);
   }
@@ -1176,8 +1179,21 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-pb-ev { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--bn-hair); }
 .st-bins .bn-pb-log { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--bn-ink); overflow-wrap: anywhere; }
 .st-bins .bn-bin.bn-av-warm { border-color: color-mix(in oklch, var(--av-amber) 60%, var(--bn-border)); }
-.st-bins .bn-av-badge { flex: none; margin-inline-start: auto; padding: 0; border: 0; cursor: pointer; }
-.st-bins .bn-av-badge + .bn-av-badge { margin-inline-start: 4px; }
+.st-bins .bn-av-badge { flex: none; padding: 0; border: 0; cursor: pointer; }
+/* A card's problem numbers: whole circles, side by side, at the right end of the title's line. The
+   name shortens for them. The AI and rules marks go on a line under both. Where a card has
+   room for one line only they stay between the two while there is room, each whole or not at all. */
+.st-bins .bn-av-nums { flex: none; display: inline-flex; gap: 4px; margin-inline-start: auto; }
+.st-bins .bn-bin .bn-head:has(> .bn-av-nums) { flex-wrap: wrap; }
+.st-bins .bn-bin > .bn-head:has(> .bn-av-nums) > .bn-title { flex: 1 1 0; min-width: 0; }
+.st-bins .bn-bin:not(.roomy) > .bn-head:has(> .bn-av-nums) > .bn-title { -webkit-line-clamp: 1; }
+.st-bins .bn-bin > .bn-head:has(> .bn-av-nums) > .bn-badges { order: 1; flex: 1 0 100%; justify-content: flex-end; }
+.st-bins .bn-bin > .bn-head:has(> .bn-av-nums) > .bn-badges:empty { display: none; }
+.st-bins .bn-bin:is(.compact:not(.tall), .tiny, .bn-container) > .bn-head:has(> .bn-av-nums) { flex-wrap: nowrap; align-items: center; }
+.st-bins .bn-bin:is(.compact:not(.tall), .tiny, .bn-container) > .bn-head:has(> .bn-av-nums) > .bn-title { flex: 1 1 10ch; }
+.st-bins .bn-bin:is(.compact:not(.tall), .tiny, .bn-container) > .bn-head:has(> .bn-av-nums) > .bn-badges { order: 0; flex: 0 1000 auto; min-width: 0; max-height: 20px; flex-wrap: wrap; row-gap: 32px; overflow: clip; overflow-clip-margin: 3px; }
+.st-bins .bn-bin:is(.compact:not(.tall), .tiny, .bn-container) > .bn-head:has(> .bn-av-nums) > .bn-badges::before { content: ''; width: 0; margin-right: -6px; }
+.st-bins .bn-bin:is(.compact:not(.tall), .tiny, .bn-container) > .bn-head:has(> .bn-av-nums) > .bn-badges > .bn-badge:not(.ai, .rules) { flex: 1 1 22px; max-width: max-content; }
 .st-bins .bn-av-badge.sel { box-shadow: inset 0 0 0 1.5px var(--av-amber); }
 .st-bins .bn-av-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; pointer-events: none; }
 .st-bins .bn-av-gk { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
@@ -1190,8 +1206,10 @@ body.vscode-high-contrast .st-bins, body.vscode-high-contrast-light .st-bins { -
 .st-bins .bn-av-glow { border-radius: 50%; opacity: 0; }
 .st-bins .bn-av-cone { left: 0; opacity: 0; transform-origin: 0 50%; background: radial-gradient(ellipse at 0% 50%, rgba(114, 228, 255, .22), transparent 70%); clip-path: polygon(0 50%, 100% 0, 100% 100%); }
 .st-bins .bn-av-body { background-repeat: no-repeat; image-rendering: pixelated; transform-origin: 45% 55%; }
-.st-bins .bn-av-gklabel { right: -8px; white-space: nowrap; padding: 4px 7px; border-radius: 6px; font-size: 11px; line-height: 1.2; color: var(--bn-ink); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-border), var(--bn-shadow); }
+/* Beside it, in the gap under its bin: never on the next bin's name and problem numbers. */
+.st-bins .bn-av-gklabel { top: -2px; right: 20px; white-space: nowrap; padding: 4px 7px; border-radius: 6px; font-size: 11px; line-height: 1.2; color: var(--bn-ink); background: var(--bn-surface); box-shadow: inset 0 0 0 1px var(--bn-border), var(--bn-shadow); }
 .st-bins .bn-av-gklabel.empty { display: none; }
+.st-bins .bn-av-gk.ahead .bn-av-gklabel { right: auto; left: 24px; }
 .st-bins .bn-av-gk.local .bn-av-gklabel { right: auto; left: -8px; }
 .st-bins .bn-av-gk.local .bn-av-body { pointer-events: auto; cursor: default; }
 .st-bins .bn-av-gklabel.amber { color: var(--av-amber); }

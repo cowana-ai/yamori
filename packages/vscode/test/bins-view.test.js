@@ -88,7 +88,7 @@ test('B1: the page script defines the bins view (stagesClient), and the map page
   const { stagesClient, stagesHTML } = require('../src/views/stages');
   assert.equal(new Function(stagesClient() + '\nreturn typeof createBinsView;')(), 'function');
   // Its parts in their own files, defined beside it.
-  assert.deepEqual(new Function(stagesClient() + '\nreturn [typeof createBinsAi, typeof createBinsProcess, typeof createBinsSearch, typeof createBinsAsks, typeof createBinsWorktrees, typeof createBinsEdges];')(), ['function', 'function', 'function', 'function', 'function', 'function']);
+  assert.deepEqual(new Function(stagesClient() + '\nreturn [typeof createBinsAi, typeof createBinsProcess, typeof createRuleWords, typeof createBinsSearch, typeof createBinsAsks, typeof createBinsLanding, typeof createBinsSend, typeof createBinsReply, typeof createBinsWorktrees, typeof createBinsEdges];')(), Array(10).fill('function'));
   assert.match(stagesHTML(), /\.st-bins \{/);
 });
 
@@ -96,7 +96,7 @@ test('the map\'s parts in their own files use only what they are given and the p
   // Each factory is put into the page as its source: a name it would take from its module
   // (not given, not a page script name) would be undefined there.
   const { stagesClient } = require('../src/views/stages');
-  for (const name of ['createBinsAi', 'createBinsProcess', 'createBinsSearch', 'createBinsAsks', 'createBinsWorktrees', 'createBinsEdges']) {
+  for (const name of ['createBinsAi', 'createBinsProcess', 'createRuleWords', 'createBinsSearch', 'createBinsAsks', 'createBinsLanding', 'createBinsSend', 'createBinsReply', 'createBinsWorktrees', 'createBinsEdges']) {
     const source = new Function(stagesClient() + '\nreturn ' + name + '.toString();')();
     assert.match(source, new RegExp('^function ' + name + '\\('), name);
     assert.doesNotMatch(source, /\brequire\(/, name + ' requires nothing');
@@ -215,13 +215,12 @@ test('Agent settings shows readiness and saves the pseudocode preferences; no lo
   } finally { ctx.done(); }
 });
 
-test('Map health: per part, how much code is on the map and whether it matches the code; gaps peek at the code; Map the rest remaps; job cards say when code is missing', async () => {
+test('Map health: per part, how much code is on the map and whether it matches the code; gaps peek at the code; Map the rest remaps', async () => {
   const ctx = await binsMap(3);
   try {
     ctx.view.receive({ type: 'map/parts', req: 0, rev: 2, parts: ctx.parts.map((part, index) => ({ ...part, ...(index === 0 ? { coverage: 77 } : { coverage: 100 }) })), links: [], codeLinks: [], shared: [] });
     await sleep(10);
-    assert.match(text(ctx.bins().find(node => node.dataset.bin === 'job:j0')), /77% mapped/, 'a job with code off the map says so');
-    assert.doesNotMatch(text(ctx.bins().find(node => node.dataset.bin === 'job:j1')), /mapped/, 'a complete one does not');
+    assert.equal(text(ctx.bins().find(node => node.dataset.bin === 'job:j0')), 'Job 0Does thing 0', 'the part itself says what it does, and no number');
     const shell = ctx.root.querySelector('.st-bins'), button = fromMenu(ctx.root, 'health');
     shell.dispatch('click', { target: button });
     assert.ok(ctx.posts.some(post => post.type === 'map/health'), 'asks map/health');
@@ -308,7 +307,7 @@ test('B2: 15 jobs show at most 12 bins, groups included; a group opens to its me
     const group = before.find(key => key.startsWith('group:'));
     assert.ok(group, 'a group bin');
     const groupNode = ctx.bins().find(node => node.dataset.bin === group);
-    assert.match(groupNode.attributes['aria-label'], /grouped as/);
+    assert.match(groupNode.attributes['aria-label'], /^\d+ more jobs, Job \d+, Job \d+/, 'which parts, by name');
     ctx.root.querySelector('.st-bins').dispatch('click', { clientX: 10, clientY: 10, target: groupNode });
     await sleep(350);
     const inside = ctx.bins().map(node => node.dataset.bin);
@@ -1342,6 +1341,11 @@ test('a file the code names opens in the docked reader: Markdown as Markdown, th
     assert.match(text(panel), /<script>x\(\)<\/script>/, 'HTML shows as text');
     ctx.shell().dispatch('click', { target: panel.querySelectorAll('button').find(node => node.dataset.bins === 'assetEditor') });
     assert.equal(ctx.posts.filter(post => post.type === 'map/asset').at(-1).open, true, 'Open in editor asks the host');
+    // One that is kept out of sight says so, not that something went wrong.
+    ctx.shell().dispatch('click', { target: read });
+    ctx.view.receive({ type: 'map/asset', req: ctx.posts.filter(post => post.type === 'map/asset').at(-1).req, status: 'hidden', file: 'assets/style/guide.md' });
+    assert.match(text(panel), /Yamori doesn’t show hidden or private files\. Use “Open in editor” to read it\./);
+    assert.doesNotMatch(text(panel), /couldn’t read/);
     ctx.shell().dispatch('keydown', { key: 'Escape', target: panel });
     assert.equal(panel.hidden, true, 'Esc closes it');
     assert.ok(!ctx.root.querySelector('.bn-mapwrap').className.includes('bn-br-docked'), 'and the map takes the room back');
@@ -1385,7 +1389,9 @@ test('after a change the AI list and logic marks the page holds are asked for wi
       ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s1', stageName: 'Stage 1', file: 'a.py', line: 3, symbol: 'plan', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
     const counts = { ai: 1, ml: 0, rules: 0, models: ['gpt-5.2'], aiIds: ['a1'] };
     ctx.view.receive({ type: 'map/logic', req: last('map/logic').req, rev: 1, tag: 'logic-1', parts: { j0: counts }, stages: { 'j0/j0s1': counts }, steps: {}, total: { ai: 1, ml: 0, rules: 0 } });
-    const mark = () => text(ctx.bins().find(node => node.dataset.bin === 'job:j0').querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'));
+    await ctx.view.binsProbe().enter('job:j0', { animate: false });
+    ctx.system('j0');
+    const mark = () => text(ctx.bins().find(node => node.dataset.bin === 'stage:j0s1')?.querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'));
     await until(() => mark() === 'AI 1');
     const [models, logics] = [ctx.posts.filter(post => post.type === 'map/models').length, ctx.posts.filter(post => post.type === 'map/logic').length];
     // The code changed: both are asked for again, saying which copy the page holds.
@@ -1401,7 +1407,7 @@ test('after a change the AI list and logic marks the page holds are asked for wi
   } finally { ctx.done(); }
 });
 
-test('AI & models: a search that matches lists them beside the map and lights up where they are; marks on the parts; cards say what each is told', async () => {
+test('AI & models: a search that matches lists them beside the map and lights up where they are; marks inside the parts; cards say what each is told', async () => {
   const ctx = await binsMap(4);
   const shell = () => ctx.root.querySelector('.st-bins');
   const click = target => shell().dispatch('click', { target });
@@ -1418,10 +1424,10 @@ test('AI & models: a search that matches lists them beside the map and lights up
       ml: [{ id: 'm1', part: 'j2', partName: 'Job 2', name: 'Net', kind: 'class', framework: 'PyTorch', file: 'model.py', line: 10, base: 'nn.Module', parts: ['Block'],
         built: [{ file: 'train.py', line: 4 }], weights: [{ mode: 'write', file: 'ckpt.pt', at: { file: 'train.py', line: 20 } }], trained: [{ file: 'train.py', line: 12, data: ['train.bin'] }], used: [{ file: 'sample.py', line: 8 }] }] });
     assert.equal(ctx.root.querySelector('.bn-ai-pill'), null, 'no button of its own: the search and the marks reach it');
-    // Each part says how many it holds; a part with none says nothing.
+    // A part says what it does, and no number: inside it each stage says how many it holds.
     const marks = () => ctx.bins().map(node => [node.dataset.bin, text(node.querySelectorAll('button').find(item => item.dataset.bins === 'aiFor'))]);
-    await until(() => marks().some(([, mark]) => mark));
-    assert.deepEqual(marks(), [['job:j0', 'AI 2'], ['job:j1', 'AI 1'], ['job:j2', 'ML 1'], ['job:j3', '']]);
+    await sleep(5);
+    assert.ok(marks().every(([, mark]) => !mark));
     // Typing a search that matches keeps the side list shut. The popover holds the hits, and the
     // bins that hold them light up, counting the matches; the rest step back.
     const panel = ctx.root.querySelector('#bn-ai-panel');
@@ -1434,7 +1440,6 @@ test('AI & models: a search that matches lists them beside the map and lights up
     assert.match(text(ctx.root.querySelector('#bn-map-results')), /AI call\s*Draws one picture/);
     assert.deepEqual(ctx.bins().map(node => [node.dataset.bin, node.className.includes('bn-ai-has'), node.className.includes('bn-ai-off')]),
       [['job:j0', true, false], ['job:j1', false, true], ['job:j2', false, true], ['job:j3', false, true]]);
-    assert.equal(marks()[0][1], 'AI 1', 'the mark counts what the search matches');
     // Words that mean all of them list everything in the popover, still without the side list.
     type('ai');
     await until(() => text(ctx.root.querySelector('#bn-map-results')).includes('Every AI call and model'));
@@ -1443,11 +1448,14 @@ test('AI & models: a search that matches lists them beside the map and lights up
     type('');
     await until(() => !ctx.bins().some(node => node.className.includes('bn-ai-off')));
     assert.equal(panel.hidden, true);
-    // A part's mark lists that part's only; Show all brings the rest back.
-    click(button('aiFor', ctx.bins().find(node => node.dataset.bin === 'job:j1')));
+    // A stage's mark lists that stage's only; Show all brings the rest back.
+    await ctx.view.binsProbe().enter('job:j0', { animate: false });
+    ctx.system('j0');
+    assert.deepEqual(marks().filter(([, mark]) => mark), [['stage:j0s1', 'AI 1'], ['stage:j0s2', 'AI 1']]);
+    click(button('aiFor', ctx.bins().find(node => node.dataset.bin === 'stage:j0s2')));
     await until(() => panel.hidden === false);
-    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a3']);
-    assert.match(text(panel.querySelector('.bn-ai-scope')), /In Job 1/);
+    assert.deepEqual(rows().map(row => row.id), ['bn-ai-a2']);
+    assert.match(text(panel.querySelector('.bn-ai-scope')), /Stage 2/);
     click(button('aiScopeClear', panel));
     assert.equal(rows().length, 4);
     assert.match(text(panel), /3 AI calls and 1 model in 3 parts/);
@@ -2100,24 +2108,6 @@ test('Generate pseudocode that never starts stops saying "Writing…" after 15 s
   } finally { t.mock.timers.reset(); ctx.done(); }
 });
 
-test('a job\'s stage chips name their stage on hover, and a click opens that stage', async () => {
-  const ctx = await binsMap(2, { stages: 3 });
-  try {
-    const job = ctx.bins().find(node => node.dataset.bin === 'job:j1');
-    const chips = job.querySelectorAll('.bn-chip');
-    assert.equal(chips.length, 3);
-    ctx.root.querySelector('.st-bins').dispatch('pointerover', { target: chips[1] });
-    const tip = job.querySelector('.bn-chip-tip');
-    assert.equal(text(tip), 'Stage 2Stage 1', 'the hint: its number and name');
-    assert.ok(tip.className.includes('on'));
-    const { BINS_STYLE } = require('../src/views/bins-view');
-    assert.match(BINS_STYLE, /\.bn-chip:hover::before \{ opacity: 1; transform: scaleY\(2\.2\); \}/, 'it grows with a transform, not a layout change');
-    ctx.root.querySelector('.st-bins').dispatch('click', { target: chips[2] });
-    await sleep(150);
-    assert.equal(text(ctx.root.querySelector('.bn-crumbs')), 'System›Job 1›Stage 2', 'straight into that stage');
-  } finally { ctx.done(); }
-});
-
 // --- The local agent's activity (docs/specs/local-agent §6, W2) ---
 function agentMap() {
   const ctx = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT' });
@@ -2236,15 +2226,24 @@ test('W3: trust on the map: "code changed" and when, only where the map is behin
     ctx.view.receive({ type: 'map/parts', req: 0, rev: 1, parts: [{ id: 'sales', name: 'Sales', stages: [{ id: 'load', name: 'Load' }] }, { id: 'mail', name: 'Mail', stages: [{ id: 'send', name: 'Send' }, { id: 'draft', name: 'Draft' }] }, { id: 'shop', name: 'Shop', stages: [] }], links: [], codeLinks: [], shared: [] });
     await sleep(10);
     const sales = agentBin(ctx, 'job:sales'), mail = agentBin(ctx, 'job:mail'), shop = agentBin(ctx, 'job:shop');
-    assert.match(text(sales), /code changed 14:05/, 'today: the time');
-    assert.ok(sales.className.includes('stale'), 'dashed, not colour alone');
-    const day = new Date(old);
-    assert.match(text(mail), new RegExp('code changed ' + day.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getMonth()]), 'an older change: its day, never a bare time');
-    assert.match(mail.querySelector('.bn-trust').attributes.title, /The code of 1 of its stages changed after the map last read it, last on .* at 09:41\./);
-    assert.doesNotMatch(text(mail) + text(sales) + text(shop), /fresh|mixed|stale/i, 'no internal words');
-    assert.doesNotMatch(text(shop), /code changed/, 'nothing while the map matches the code');
+    // A part says what it does; that its map is behind is said aloud, and seen on the stage it is about.
+    assert.doesNotMatch(text(mail) + text(sales) + text(shop), /code changed|fresh|mixed|stale/i);
     assert.match(sales.attributes['aria-label'], /code changed since the map read it/);
     assert.doesNotMatch(shop.attributes['aria-label'], /code changed/);
+    const inside = async (part, stages) => { await ctx.view.binsProbe().enter('job:' + part, { animate: false }); ctx.view.receive({ type: 'map/system', req: 0, part, rev: 1, parts: [], stages: stages.map((name, position) => ({ id: name.toLowerCase(), position, name, gist: 'g', steps: 3, files: ['f.py'], fileCount: 1, stale: false, pending: 0 })) }); };
+    await inside('sales', ['Load']);
+    const load = agentBin(ctx, 'stage:load');
+    assert.match(text(load), /code changed 14:05/, 'today: the time');
+    assert.ok(load.className.includes('stale'), 'dashed, not colour alone');
+    ctx.view.binsProbe().goUp(0);
+    await until(() => !ctx.view.binsProbe().path.length);
+    await sleep(350);
+    await sleep(5);
+    await inside('mail', ['Send', 'Draft']);
+    const day = new Date(old), draft = agentBin(ctx, 'stage:draft');
+    assert.match(text(draft), new RegExp('code changed ' + day.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][day.getMonth()]), 'an older change: its day, never a bare time');
+    assert.match(draft.querySelector('.bn-trust').attributes.title, /Some of its code changed after the map last read it, last on .* at 09:41\./);
+    assert.doesNotMatch(text(agentBin(ctx, 'stage:send')), /code changed/, 'nothing while the map matches the code');
   } finally { ctx.done(); }
   const off = mount({ layered: true, bins: true, mapped: true, repo: 'nanoGPT' });
   try {
@@ -3492,16 +3491,17 @@ test('Flow: a process at a glance, in the order of the code: AI calls, decisions
     const chart = panel().querySelector('.bn-ch');
     assert.ok(!panel().querySelector('.bn-fl-node'), 'no detail until a node is opened');
     // The runner around one call shares its header, with the loop it runs.
-    assert.deepEqual(chart.querySelectorAll('.bn-ch-group-head').map(text), ['planAll›onePlans one partfor each of parts, at onceAI 1', 'writeAllWrites every partAI 1+1 small choice']);
+    assert.deepEqual(chart.querySelectorAll('.bn-ch-group-head').map(text), ['planAll›onePlans one partfor each of parts, at onceAI 1', 'writeAllWrites every partAI 1']);
     assert.deepEqual(chart.querySelectorAll('.bn-ch-node').map(node => text(node.querySelector('.bn-ch-label'))), [
       'Picks by partINTRO → intro-notesotherwise → body-notes',
-      'x makes an outline',
-      'x makes a section1 check',
+      'Asks AI for an outline · x',
+      'Asks AI for a section · x1 check',
       'saves one.md',
-    ].map(one => one.replace(/^x/, 'model-x')));
+    ].map(one => one.replace(/· x/, '· model-x')));
     assert.ok(!/shape/.test(text(chart)), 'a helper that only prepares things is left out');
+    assert.deepEqual(chart.querySelectorAll('.bn-ch-small').map(text), ['+1 small check'], 'counted, under the steps it is with');
     // A node opens its detail in place: the AI call as in All details.
-    ctx.click(pick('flowPick', chart, button => /makes a section/.test(text(button))));
+    ctx.click(pick('flowPick', chart, button => /for a section/.test(text(button))));
     const open = panel().querySelectorAll('.bn-ch-item').find(item => item.className.includes(' open'));
     assert.ok(open.querySelectorAll('li').some(item => item.className.includes('k-ai')), 'its full card');
     assert.match(text(open), /Stops with an error: No time left …/, 'its check, in plain words');
@@ -3510,6 +3510,135 @@ test('Flow: a process at a glance, in the order of the code: AI calls, decisions
     assert.ok(panel().querySelector('.bn-fl') && !panel().querySelector('.bn-ch'));
     ctx.click(pick('flowView', panel(), button => button.dataset.view === 'flow'));
     assert.ok(panel().querySelector('.bn-ch'));
+  } finally { ctx.done(); }
+});
+
+test('Flow: what an AI call is asked for and why, in the AI CLI\'s words; a comment in the code gives way to them; checks that say the same are one pill that opens to what each looks at', async () => {
+  const ctx = withKeyboard(await deepMap());
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0', file: 'model.py', line: 22, symbol: 'fn0_1', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: [], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts }, steps: { 'model.py#fn0_1': { ...counts, own: { ai: 1, ml: 0, rules: 0 } } }, total: counts });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1')?.querySelectorAll('button').some(button => button.dataset.bins === 'processOpen'));
+    ctx.click(pick('processOpen', ctx.binOf('step:model.py#fn0_1')));
+    const rule = (line, kind, body, known) => ({ kind: 'rule', rule: kind, file: 'model.py', line, end: line, text: body, ...(known ? { known } : {}) });
+    const process = { key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 90, what: 'The digest of every note the memo knows', doc: true, part: 'j0', partName: 'Job 0', counts: { ai: 1, ml: 0, rules: 6, models: [] }, size: 8, callers: [], programs: [], steps: [
+      { kind: 'ai', file: 'model.py', line: 20, id: 'a1', text: 'Asks an AI model', output: 'text', models: [], inputs: [], prompts: [], answer: { name: 'digest' } },
+      rule(21, 'limit', 'When steps length is over max steps: calls push', [{ name: 'MAX_STEPS', value: '12' }]),
+      rule(22, 'limit', 'When `(kept.length + 2 <= s.width)`: calls push'),
+      rule(23, 'limit', 'When body length is over 20000: "[value]…"'),
+      rule(24, 'check', 'Rejects when not name: "Write a name before it is sent."'),
+      rule(25, 'check', 'Rejects when not place: "Write a name before it is sent."'),
+    ] };
+    const answer = story => ctx.view.receive({ type: 'map/process', req: ctx.posts.filter(post => post.type === 'map/process').at(-1).req, rev: 1, process, ...(story ? { story } : {}) });
+    answer();
+    await until(() => panel().querySelector('.bn-ch'));
+    const label = () => text(panel().querySelector('.bn-ch-node').querySelector('.bn-ch-label'));
+    assert.equal(label(), 'Asks AI for a digest2 checks');
+    ctx.click(panel().querySelector('.bn-ch-node'));
+    const card = () => panel().querySelector('.bn-ch-detail'), pills = () => card().querySelectorAll('.bn-fl-badge').map(text), fold = () => pick('guardsOpen', card());
+    assert.match(text(card()), /Asks AI ?the AI model your setup picks/);
+    assert.doesNotMatch(text(panel()), /run time|before going on|while it runs, and/);
+    // Two that say the same are said once; the small ones are one pill.
+    assert.deepEqual(pills(), ['Stops with an error: Write a name before it is sent. · in 2 places', '3 more limit checks']);
+    assert.equal(new Set(pills()).size, pills().length);
+    assert.equal(fold().attributes['aria-expanded'], 'false');
+    fold().focus?.();
+    ctx.click(fold());
+    assert.deepEqual([fold().attributes['aria-expanded'], ctx.on() === fold()], ['true', true]);
+    const list = () => card().querySelector('.bn-fl-guard-list');
+    assert.equal(fold().attributes['aria-controls'], list().attributes.id ?? list().id);
+    assert.deepEqual(list().querySelectorAll('li').map(text), ['How many steps there are; the limit is 12.  line 21', 'No plain words for this one yet.  line 22', 'How long the body is; the limit is 20,000.  line 23']);
+    ctx.click(fold());
+    assert.equal(list(), null);
+    // The AI CLI's words: what it is asked, why, and what the whole thing is for.
+    answer({ title: 'Sums up a week of notes', story: [{ text: 'It sums up a week.', ids: ['|20'] }], names: {}, asks: { '|20': { label: 'sum up the notes of one week', about: 'It reads the week’s notes and writes three lines. Those open the Monday email.' } },
+      rules: { '|21': { label: 'Stops after 12 steps', about: 'Keeps the summary short.' }, '|22': { label: '' }, '|23': { label: '' } } });
+    assert.equal(label(), 'Asks AI to sum up the notes of one week3 checks');
+    assert.equal(text(panel().querySelector('#bn-ai-heading')), 'Sums up a week of notes', 'not the comment in the code');
+    assert.match(text(card()), /Those open the Monday email\. AI/);
+    assert.deepEqual(pills(), ['Stops after 12 steps', 'Stops with an error: Write a name before it is sent. · in 2 places', '2 more limit checks']);
+  } finally { ctx.done(); }
+});
+
+test('Flow for someone who does not read code: a rule is a few plain words; a press says which one and what comes of it; the exact rule is one more press away', async () => {
+  const ctx = withKeyboard(await deepMap());
+  const panel = () => ctx.root.querySelector('#bn-ai-panel');
+  const pick = (action, where, extra = () => true) => where.querySelectorAll('button').find(node => node.dataset.bins === action && extra(node));
+  try {
+    await until(() => ctx.posts.some(post => post.type === 'map/logic') && ctx.posts.some(post => post.type === 'map/models'));
+    ctx.view.receive({ type: 'map/models', req: ctx.posts.filter(post => post.type === 'map/models').at(-1).req, rev: 1, saved: [], ml: [],
+      ai: [{ id: 'a1', part: 'j0', partName: 'Job 0', stage: 'j0s0', stageName: 'Stage 0', file: 'model.py', line: 22, symbol: 'fn0_1', output: 'text', models: [], prompts: [], pieces: 1, saved: [] }] });
+    const counts = { ai: 1, ml: 0, rules: 0, models: ['model-x'], aiIds: ['a1'] };
+    ctx.view.receive({ type: 'map/logic', req: ctx.posts.filter(post => post.type === 'map/logic').at(-1).req, rev: 1, parts: { j0: counts }, stages: { 'j0/j0s0': counts }, steps: { 'model.py#fn0_1': { ...counts, own: { ai: 1, ml: 0, rules: 0 } } }, total: counts });
+    await ctx.probe().enter('stage:j0s0', { animate: false });
+    await until(() => ctx.binOf('step:model.py#fn0_1')?.querySelectorAll('button').some(button => button.dataset.bins === 'processOpen'));
+    ctx.click(pick('processOpen', ctx.binOf('step:model.py#fn0_1')));
+    const rule = (line, kind, body, cases, known) => ({ kind: 'rule', rule: kind, file: 'model.py', line, end: line, text: body, ...(cases ? { cases } : {}), ...(known ? { known } : {}) });
+    const one = (when, outcome) => [{ when, outcome }];
+    const TYPED = "`typeof text === 'string' && text.length <= MAX_TEXT`";
+    const process = { key: 'model.py#fn0_1@11', symbol: 'fn0_1', file: 'model.py', line: 11, end: 90, what: 'Answers a letter', part: 'j0', partName: 'Job 0', counts: { ai: 0, ml: 0, rules: 8, models: [] }, size: 8, callers: [], programs: [], steps: [
+      rule(12, 'limit', 'When ' + TYPED + ': text · otherwise nothing', [{ when: TYPED, outcome: 'text' }, { when: 'otherwise', outcome: 'nothing' }], [{ name: 'MAX_TEXT', value: '4000' }]),
+      rule(13, 'choice', 'Chooses between 2 ways', [{ when: 'not folder or folder is "(root)"', outcome: 'not includes of "/"' }, { when: 'otherwise', outcome: 'file is folder' }]),
+      rule(14, 'limit', 'When users size is at least 2: calls add', one('users size is at least 2', 'calls add')),
+      rule(15, 'choice', 'When dirname of file is ".": empty · otherwise dirname of file', [{ when: 'dirname of file is "."', outcome: 'empty' }, { when: 'otherwise', outcome: 'dirname of file' }]),
+      rule(16, 'limit', 'When not best or span end minus span start is under best size: sets best to `{ name: span', one('not best or span end minus span start is under best size', 'sets best to `{ name: span`')),
+      rule(17, 'limit', 'When list length is under 3: calls push', one('list length is under 3', 'calls push')),
+      rule(18, 'choice', 'When plan is "free": "short" · otherwise "long"', [{ when: 'plan is "free"', outcome: '"short"' }, { when: 'otherwise', outcome: '"long"' }]),
+      rule(19, 'check', 'Rejects when not name: "Write a name before [value] is sent."'),
+    ] };
+    const answer = story => ctx.view.receive({ type: 'map/process', req: ctx.posts.filter(post => post.type === 'map/process').at(-1).req, rev: 1, process, ...(story ? { story } : {}) });
+    answer();
+    await until(() => panel().querySelector('.bn-ch'));
+    const chart = () => panel().querySelector('.bn-ch'), labels = () => chart().querySelectorAll('.bn-ch-label').map(text), row = words => pick('flowPick', chart(), button => text(button).startsWith(words));
+    // Without an account: only what can be said without code; the rest is counted.
+    assert.deepEqual(labels(), ['Depends on planfree → shortotherwise → long', 'Stops: “Write a name before … is sent.”']);
+    assert.equal(text(chart().querySelector('.bn-ch-small')), '+6 small checks');
+    assert.doesNotMatch(text(chart()), /when when|typeof|===|&&|<=|`|calls |sets |dirname|size/i);
+    for (const node of chart().querySelectorAll('button')) assert.doesNotMatch(String(node.attributes.title || node.title || ''), /typeof|===|`|calls add/);
+    // Opened in place: which outcomes, whose step; closed again by the same button, the keyboard still on it.
+    assert.equal(row('Depends on plan').attributes['aria-expanded'], 'false');
+    ctx.click(row('Depends on plan'));
+    const open = () => chart().querySelector('.bn-ch-plain');
+    assert.deepEqual(open().querySelector('.bn-ch-cases').querySelectorAll('li').map(text), ['free→short', 'otherwise→long']);
+    assert.match(text(open()), /Part of: Answers a letterSee the exact rulemodel\.py:18$/);
+    assert.deepEqual([row('Depends on plan').attributes['aria-expanded'], row('Depends on plan').attributes['aria-controls'], ctx.on() === row('Depends on plan')], ['true', open().attributes.id ?? open().id, true]);
+    ctx.click(row('Depends on plan'));
+    assert.deepEqual([open(), row('Depends on plan').attributes['aria-expanded']], [null, 'false']);
+    ctx.click(row('Stops'));
+    assert.match(text(open()), /^It stops with this message: Write a name before … is sent\./);
+    // No AI on the way: a function that decides something has its place; one that only prepares is a helper.
+    process.steps.push({ kind: 'call', file: 'model.py', line: 30, key: 'model.py#post@30', symbol: 'post', at: 30, what: 'Posts the letter', counts: { ai: 0, ml: 0, rules: 1 }, steps: [rule(31, 'choice', 'When speed is "fast": "plane" · otherwise "ship"', [{ when: 'speed is "fast"', outcome: '"plane"' }, { when: 'otherwise', outcome: '"ship"' }])] });
+    answer();
+    assert.deepEqual(chart().querySelectorAll('.bn-ch-group-head').map(text), ['postPosts the letter']);
+    assert.ok(labels().includes('Depends on speedfast → planeotherwise → ship'));
+    process.steps.pop();
+    // With the account: its few words, what they mean, and the real value behind the name; what it calls a detail stays counted.
+    answer({ story: [{ text: 'It answers a letter.', ids: ['|18'] }], names: {}, rules: { '|12': { label: 'Skips text that is too long', about: 'Looks at the text of the letter. Up to 4,000 characters it is kept; longer text is left out.' }, '|13': { label: 'Handles files in no folder' }, '|14': { label: '' } } });
+    assert.deepEqual(labels(), ['Skips text that is too long', 'Handles files in no folder', 'Depends on planfree → shortotherwise → long', 'Stops: “Write a name before … is sent.”']);
+    assert.equal(text(chart().querySelector('.bn-ch-small')), '+4 small checks');
+    ctx.click(row('Skips'));
+    assert.match(text(open()), /^Looks at the text of the letter\..*left out\. AISet in the code: max text 4,000\.Part of: /);
+    // Nothing is known but its label: that is said, nothing is made up.
+    ctx.click(row('Handles'));
+    assert.match(text(open()), /^Which one, and when, is only in the code so far\.Part of: /);
+    ctx.click(row('Skips'));
+    assert.doesNotMatch(text(open()), /typeof|MAX_TEXT|<=/);
+    // The exact rule: All details, at that very step.
+    ctx.click(pick('flowView', open()));
+    assert.ok(!chart() && panel().querySelector('.bn-fl'));
+    const lit = panel().querySelectorAll('.bn-fl-node').filter(node => / lit/.test(node.className));
+    assert.equal(lit.length, 1);
+    assert.match(text(lit[0]), /When `typeof text === 'string' && text\.length <= MAX_TEXT`/);
+    // The small checks are there too.
+    ctx.click(pick('flowView', panel(), button => button.dataset.view === 'flow'));
+    ctx.click(chart().querySelector('.bn-ch-small'));
+    assert.match(text(panel().querySelector('.bn-fl')), /When users size is at least 2/);
   } finally { ctx.done(); }
 });
 
@@ -3843,7 +3972,9 @@ const features = (over = {}, both = false) => ({ type: 'map/worktrees', tag: 't1
   worktree('students', { who: { agent: 'codex', state: 'failed' }, files: both ? ['j0.py', 'j1.py'] : ['j1.py'], stages: both ? [PLACE0, PLACE1] : [PLACE1],
     places: [...(both ? [{ file: 'j0.py', at: [PLACE0] }] : []), { file: 'j1.py', at: [PLACE1] }], sessions: [{ id: 'c1', agent: 'codex', state: 'done' }], asked: 'Student price' }),
 ], overlaps: both ? [{ file: 'j0.py', worktrees: ['cheaper', 'students'], stages: [PLACE0] }] : [], ...over });
-const merging = clean => ({ merges: [{ worktrees: ['cheaper', 'students'], clean, files: clean ? [] : ['j0.py'] }] });
+const merging = clean => ({ merges: [{ worktrees: ['cheaper', 'students'], clean, files: clean ? [] : ['j0.py'], ...(clean ? {} : { how: 'lines' }) }] });
+// A feature on the line: its name, whether it is the project's own folder, and how it stands.
+const rowWords = node => ['b', '.bn-wt-base', '.bn-wt-stand'].map(name => text(node.querySelector(name))).filter(Boolean).join(' · ');
 const lastPost = (ctx, type, name) => ctx.posts.filter(post => post.type === type && (!name || post.name === name)).at(-1);
 const press = (ctx, action, match = () => true) => {
   const shell = ctx.root.querySelector('.st-bins'), target = shell.querySelectorAll('button').find(node => node.dataset.bins === action && match(node));
@@ -3851,21 +3982,44 @@ const press = (ctx, action, match = () => true) => {
   shell.dispatch('click', { target });
   return target;
 };
+// What a card says of the work itself, without what sends it to an agent: that has tests of its own.
+const AROUND = ['bn-wt-send'];
+const told = node => (!node ? '' : typeof node === 'string' ? node : AROUND.some(name => String(node.className || '').split(' ').includes(name)) ? '' : node.children?.length ? node.children.map(told).join('') : text(node));
 async function worktreeMap(message = features(), made = binsMap(3)) {
   const ctx = await made;
   ctx.view.receive({ ...message, req: lastPost(ctx, 'map/worktrees').req });
   await sleep(10);
   const shell = ctx.root.querySelector('.st-bins');
   return { ...ctx, shell, probe: () => ctx.view.binsProbe(), bin: key => ctx.bins().find(node => node.dataset.bin === key), panel: ctx.root.querySelector('.bn-wt-panel'), bar: ctx.root.querySelector('.bn-wt-bar'),
-    line: () => ctx.root.querySelectorAll('.bn-wt-feature').map(text), names: key => ctx.bins().find(node => node.dataset.bin === key).querySelectorAll('.bn-wt-names').map(text),
+    line: () => ctx.root.querySelectorAll('.bn-wt-feature').map(rowWords),
+    // Who is changing a box: by name on a stage or a step; a part only says it aloud.
+    names: key => { const node = ctx.bins().find(one => one.dataset.bin === key), aloud = key.startsWith('job:') && /Does thing \d+, (.*?) (?:is|are) changing this/.exec(node.attributes['aria-label']); return key.startsWith('job:') ? (aloud ? [aloud[1]] : []) : node.querySelectorAll('.bn-wt-names').map(text); },
     click: key => shell.dispatch('click', { target: ctx.bins().find(node => node.dataset.bin === key) }),
-    say: (name, rows, words, account = { lines: [], plain: true, writes: words ? 'untrusted' : 'asked' }) => ctx.view.receive({ type: 'map/worktreeChanges', status: 'read', name, asked: rows.length, writes: words ? 'done' : 'asked', changes: rows.map(row => ({ ...row })), ...(words ? { words } : {}), account, req: lastPost(ctx, 'map/worktreeChanges', name).req }) };
+    box: key => text(ctx.bins().find(node => node.dataset.bin === key)),
+    // The card of where two are: inside the part, from the names on the stage.
+    both: async (part, stage) => { if (!ctx.view.binsProbe().path.length) { await ctx.view.binsProbe().enter('job:' + part, { animate: false }); ctx.system(part); await sleep(10); }
+      shell.dispatch('click', { target: ctx.bins().find(node => node.dataset.bin === 'stage:' + stage).querySelector('.bn-wt-names') }); },
+    talk: ctx.root.querySelector('.bn-wt-talk'), tells: key => ctx.bins().find(node => node.dataset.bin === key).querySelectorAll('.bn-wt-tells').map(text).join(''),
+    link: () => ctx.root.querySelectorAll('.bn-meet-tag').map(text).join(''),
+    say: (name, rows, words, account = { lines: [], plain: true, writes: words ? 'untrusted' : 'asked' }, story = undefined) => ctx.view.receive({ type: 'map/worktreeChanges', status: 'read', name, asked: rows.length, writes: words ? 'done' : 'asked', changes: rows.map(row => ({ ...row })), ...(words ? { words } : {}), account, ...(story ? { story } : {}), req: lastPost(ctx, 'map/worktreeChanges', name).req }) };
 }
 // What the map reads of a feature's changes (core stages/worktree-changes.ts): `words` is the project's own sentence.
 const PRICE = { key: 'j0.py#price', file: 'j0.py', symbol: 'price', line: 4, part: 'j0', stage: 'j0s0', partName: 'Job 0', stageName: 'Stage 0', step: true, words: 'Works out the price', affects: 3, ai: [] };
 const TIDY = { ...PRICE, key: 'j0.py#tidy_up', symbol: 'tidy_up', line: 9, words: undefined, step: undefined, affects: 1 };
 const RECEIPT = { ...PRICE, key: 'j1.py#receipt', file: 'j1.py', symbol: 'receipt', part: 'j1', stage: 'j1s1', partName: 'Job 1', stageName: 'Stage 1', words: 'Writes the receipt' };
 const HELPER = { key: 'x.py#is_student', file: 'x.py', symbol: 'is_student', line: 1, added: true, affects: 0, ai: [] };
+// The story of the parts a feature changes (core stages/worktree-story.ts), as the page gets it.
+const STORY = { writes: 'done', about: 'how much a year costs', parts: [
+  { part: 'j0', line: 'A year costs 20% less.', before: 'A year cost 10% less than twelve months.', after: 'A year costs 20% less than twelve months.', runs: 'When someone picks a year, the price of twelve months is worked out first, and then 20% is taken off.' },
+  { part: 'j1', line: 'The receipt also says who paid.', before: 'The receipt listed what was bought.', after: 'The receipt still lists what was bought, and now also says who paid.', runs: 'The receipt is written as before, and the name of who paid is put under the total.' }] };
+const NO_STORY = 'BeforeYamori cannot tell what was true before.AfterSomething changes here. Yamori cannot say what yet.', LIT = 'The lit boxes are the parts it is changing. Press one for that part’s story.';
+const openRow = (ctx, name) => press(ctx, 'worktreeOpen', node => node.className.includes('bn-wt-feature') && node.dataset.name === name);
+const foldOf = (ctx, title) => ctx.panel.querySelectorAll('.bn-wt-fold').find(node => text(node) === title);
+// What is under a title of the card, opened if it was not.
+const unfold = (ctx, title) => { const button = foldOf(ctx, title); assert.ok(button, title + ' is there: ' + ctx.panel.querySelectorAll('.bn-wt-fold').map(text)); if (button.attributes['aria-expanded'] !== 'true') press(ctx, button.dataset.bins, node => node === button);
+  const id = button.dataset.id.split('\n').at(-1); return ctx.panel.querySelectorAll('.bn-wt-more').find(node => node.dataset.fold === id).querySelector('.bn-wt-inside'); };
+// Where two features meet, from the card of one of them: the gecko tells it, with both parts lit.
+const sides = (ctx, name, title) => { openRow(ctx, name); unfold(ctx, title); press(ctx, 'worktreeSee', node => ctx.panel.contains?.(node) !== false && node.closest?.('.bn-wt-inside')); };
 // The words this screen does not use, in what is read or said aloud on it.
 const FOOT = 'Codex’s session: what it was asked and what it changed';
 const AVOID = /everything it did|overlap|won.t merge|as it will be|changed in a worktree|what changed|all of them together|the project now|nothing on record|worktree/i;
@@ -3887,7 +4041,7 @@ test('who is working: one checkout is just the project, with nothing added to th
   } finally { ctx.done(); }
 });
 
-test('who is working: two features are two rows, each with its agent’s gecko, its name and how it stands; the part carries the name', async () => {
+test('who is working: two features are two rows, each with its agent’s gecko, its name and how it stands; a part says only what it does', async () => {
   const ctx = await worktreeMap();
   try {
     assert.equal(ctx.root.querySelector('.bn-wt-line').hidden, false);
@@ -3899,16 +4053,16 @@ test('who is working: two features are two rows, each with its agent’s gecko, 
     assert.ok(geckos.every(Boolean) && geckos[0] !== geckos[1], 'Claude’s is not Codex’s');
     assert.deepEqual(rows.map(node => node.children[0].className), ['bn-av-icon', 'bn-av-icon'], 'with the name, before it');
     assert.deepEqual(rows.map(node => [node.attributes['aria-label'], node.attributes.title || node.title]), [['cheaper, Claude, still working', 'Claude · still working'], ['students, Codex, tests failed', 'Codex · tests failed']]);
+    // At first look every box is a name and a line: nothing of who changes it, no count and no mark.
+    for (const n of [0, 1, 2]) { assert.equal(ctx.box('job:j' + n), 'Job ' + n + 'Does thing ' + n); assert.doesNotMatch(ctx.bin('job:j' + n).className, /br-mark|bn-wt|br-dim/); }
+    // Who cannot see the map is told it.
     assert.deepEqual(['job:j0', 'job:j1', 'job:j2'].map(ctx.names), [['cheaper'], ['students'], []]);
-    assert.match(ctx.bin('job:j0').attributes['aria-label'], /cheaper is changing this/);
-    // The name is all: no pill, no second border, no count, no legend of it.
-    for (const key of ['job:j0', 'job:j1']) assert.doesNotMatch(ctx.bin(key).className, /br-mark|bn-wt|br-dim/);
-    assert.equal(text(ctx.root.querySelector('.bn-canvas-key')), 'AI call insideRuleChanged on this branch');
     assert.equal(ctx.panel.hidden, true, 'no card until something is opened');
+    assert.match(text(ctx.root.querySelector('.bn-tl-cap')), /Press a job to see what it is changing\.$/);
     // A button of this screen stays words under the pointer: the page's own hover fill is taken off.
     const css = require('../src/views/bins-worktrees').BINS_WORKTREES_STYLE;
     assert.match(css, /button:is\(\.bn-wt-names, \.bn-wt-back, \.bn-wt-link\):hover:not\(:disabled\) \{ background: none;/);
-    assert.ok(!ctx.posts.some(post => /worktree(Words|Thread|Review|Plan)/.test(post.type)), 'no model, no conversation');
+    assert.ok(!ctx.posts.some(post => /worktree(Words|Thread|Review|Plan|Story)/.test(post.type)), 'no model, no conversation');
     plainWords(ctx, 'two features');
   } finally { ctx.done(); }
 });
@@ -3919,11 +4073,11 @@ test('who is working: every feature at work is in the line, what waits for you f
   try {
     // j0.py holds steps of two parts: until the map has read which one is changed, neither is named.
     assert.deepEqual(ctx.names('job:j0'), []);
-    assert.deepEqual(ctx.line(), ['f2 · waiting for you', 'main · still working', 'f3 · still working', 'f4 · still working', 'f1 · done']);
+    assert.deepEqual(ctx.line(), ['f2 · waiting for you', 'main · base · still working', 'f3 · still working', 'f4 · still working', 'f1 · done']);
     ctx.say('shop', [PRICE]);
     assert.deepEqual(ctx.names('job:j0'), ['main']);
     assert.deepEqual(ctx.names('job:j1'), ['f2, f3, f4 and f1']);
-    ctx.click('job:j1');
+    await ctx.both('j1', 'j1s1');
     assert.match(text(ctx.panel), /^f2, f3, f4 and f1 are changing Job 1×/);
     plainWords(ctx, 'five features');
   } finally { ctx.done(); }
@@ -3946,14 +4100,15 @@ test('who is working: a checkout nobody is on, or whose work ended days ago, is 
     await sleep(5);
     assert.equal(text(ctx.bar), 'Showing old-ideaThe project');
     ctx.say('old-idea', [PRICE], { 'j0.py#price': { now: 'A year is free.' } });
-    assert.match(text(ctx.panel), /^old-ideaClaude · done×How it changesChatJob 0Now A year is free\.cheaper is changing this too\./);
-    assert.deepEqual([ctx.line().length, ctx.names('job:j0')], [2, ['cheaper and old-idea']], 'named while it is shown, and still not on the line');
+    assert.equal(told(ctx.panel), 'old-ideaClaude · done×How it changesChat' + NO_STORY + 'This happens in Job 0.More about this changeBefore it is joined');
+    assert.equal(text(unfold(ctx, 'More about this change')), 'Changed A year is free.');
+    assert.deepEqual([ctx.line().length, ctx.names('job:j0')], [2, ['old-idea']], 'named while it is shown, and still not on the line');
     press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
     assert.deepEqual(ctx.names('job:j0'), ['cheaper']);
   } finally { ctx.done(); }
   // Why each is there is said before them: at work now, or stopped earlier.
   const both = await worktreeMap(features({ worktrees: [{ ...students, lastAt: Date.now() }, cheaper] }));
-  try { assert.equal(text(both.root.querySelector('.bn-wt-row')), 'Nowcheaper · still workingEarlier todaystudents · tests failed'); } finally { both.done(); }
+  try { assert.deepEqual(both.root.querySelector('.bn-wt-row').children.map(node => rowWords(node) || text(node)), ['Now', 'cheaper · still working', 'Earlier today', 'students · tests failed']); } finally { both.done(); }
   // One feature beside a quiet project is still news.
   const one = await worktreeMap(features({ worktrees: [cheaper, worktree('only-a-folder', on0)] }));
   try { assert.deepEqual(one.line(), ['cheaper · still working']); } finally { one.done(); }
@@ -3975,7 +4130,7 @@ test('who is working: the line is one row; what does not fit waits behind how ma
     ctx.view.receive({ ...features({ tag: 't2', worktrees: [at(1), at(2), at(3), at(4, 'done')] }), req: lastPost(ctx, 'map/worktrees').req });
     assert.deepEqual([seen(), more.hidden, text(more), more.attributes['aria-expanded']], [['Now', 'f1', 'f2'], false, '2 more', 'false']);
     press(ctx, 'worktreeOthers');
-    assert.deepEqual([list.hidden, list.children.map(text), more.attributes['aria-expanded']], [false, ['Now', 'f3 · still working', WHEN, 'f4 · done'], 'true']);
+    assert.deepEqual([list.hidden, list.children.map(node => rowWords(node) || text(node)), more.attributes['aria-expanded']], [false, ['Now', 'f3 · still working', WHEN, 'f4 · done'], 'true']);
     ctx.root.querySelector('.bn-wt-line').dispatch('keydown', { key: 'Escape', target: more });
     assert.deepEqual([list.hidden, more.attributes['aria-expanded']], [true, 'false']);
     // Opened from there, it comes into the row.
@@ -3987,43 +4142,119 @@ test('who is working: the line is one row; what does not fit waits behind how ma
   } finally { ctx.done(); }
 });
 
-test('who is working: a feature clicked shows its work, each changed step in what it does now; The project brings it back', async () => {
+test('a job that changes one part: that part lights up, the gecko sits on it and says what is changing, and the card has before and after', async () => {
   const ctx = await worktreeMap();
   try {
-    ctx.say('cheaper', [PRICE, TIDY, HELPER]);
+    ctx.say('cheaper', [PRICE, TIDY, HELPER], undefined, undefined, { writes: 'asked', parts: [] });
     assert.ok(!lastPost(ctx, 'map/worktreeWords'), 'no sentence is asked for before it is opened');
-    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    openRow(ctx, 'cheaper');
     assert.deepEqual([ctx.bar.hidden, text(ctx.bar)], [false, 'Showing cheaperThe project']);
     assert.equal(ctx.root.querySelectorAll('.bn-wt-feature').find(node => node.dataset.name === 'cheaper').attributes['aria-pressed'], 'true');
-    assert.deepEqual(['job:j0', 'job:j1', 'job:j2'].map(key => /br-dim/.test(ctx.bin(key).className)), [false, true, true], 'the rest is quieter, and still there');
+    const lights = () => ['job:j0', 'job:j1', 'job:j2'].map(key => /bn-wt-(on|rest)/.exec(ctx.bin(key).className)?.[1]);
+    assert.deepEqual(lights(), ['on', 'rest', 'rest'], 'the rest is quieter, and still there');
     assert.ok(ctx.panel.querySelector('.bn-wt-sub').querySelector('.bn-av-icon'), 'the same gecko under its name');
-    // Until its sentence is written: which step it is, not that this is what it does now.
-    assert.equal(text(ctx.panel), 'cheaperClaude · still working×How it changesChatReading how it changes the system…Job 0 cheaper is changing this step: “Works out the price”.');
+    // Until its story is written: that it is being read, and nothing made up.
+    assert.equal(told(ctx.panel.querySelector('.bn-wt-note')), 'BeforeReading…AfterReading…This happens in Job 0.More about this changeBefore it is joined');
+    assert.equal(told(ctx.talk), '×Reading what cheaper is changing…');
     plainWords(ctx, 'a feature, not worded');
+    // First what each step does, then the story, which is written from it.
     const asked = lastPost(ctx, 'map/worktreeWords');
     assert.equal(asked.name, 'cheaper');
+    assert.ok(!lastPost(ctx, 'map/worktreeStory'));
     ctx.view.receive({ type: 'map/worktreeWords', status: 'written', name: 'cheaper', req: asked.req, words: { 'j0.py#price': { was: 'A year gets 10% off', now: 'A year gets 20% off.' }, 'j0.py#tidy_up': { same: true }, 'x.py#is_student': { now: 'Tells a student by their mail address.' } } });
-    // A changed step: what it did, and what it does now. A new one only says what it does.
-    const FACTS = 'Job 0Did A year gets 10% offNow A year gets 20% off.';
-    assert.equal(text(ctx.panel), 'cheaperClaude · still working×How it changesChatReading how it changes the system…' + FACTS, 'a step that was only tidied is not listed');
-    // The account comes before them, its first two sentences: the change as a whole.
+    const written = lastPost(ctx, 'map/worktreeStory');
+    assert.equal(written.name, 'cheaper');
+    ctx.view.receive({ type: 'map/worktreeStory', status: 'written', name: 'cheaper', req: written.req, story: { ...STORY, parts: STORY.parts.slice(0, 1) } });
+    const [one] = STORY.parts, PAIR = 'Before' + one.before + 'After' + one.after;
+    assert.equal(told(ctx.panel.querySelector('.bn-wt-note')), PAIR + 'This happens in Job 0.More about this changeBefore it is joined');
+    // The gecko sits on the part and says it; the box itself says only what the part does.
+    assert.equal(told(ctx.talk), '×cheaper is changing how much a year costs.');
+    assert.match(ctx.talk.className, /perched/);
+    assert.equal(ctx.root.querySelector('.bn-wt-perch').hidden, false);
+    assert.deepEqual([ctx.box('job:j0'), ctx.root.querySelectorAll('.bn-wt-mini').length], ['Job 0Does thing 0', 0], 'no “changing” on it, and the change is not said twice');
+    // More of it is a press away: the steps, in what they do now and did. One that was only tidied is not there.
     const whole = lastPost(ctx, 'map/worktreeAccount');
-    assert.equal(whole.name, 'cheaper');
-    ctx.view.receive({ type: 'map/worktreeAccount', status: 'written', name: 'cheaper', req: whole.req, account: { writes: 'done', lines: [{ text: 'A year costs 20% less.', part: 'j0' }, { text: 'A student is known by their mail address.', off: true }, { text: 'A third thing.', part: 'j0' }, { text: 'A letter says so.', off: true }] } });
-    assert.equal(text(ctx.panel), 'cheaperClaude · still working×How it changesChatA year costs 20% less.A student is known by their mail address.' + FACTS + 'Not on the map yetA letter says so.', 'what is on no part is told in the account’s words, not step by step');
-    // Nothing to send, approve or merge, and no files.
-    assert.deepEqual(ctx.panel.querySelectorAll('button').map(text), ['×', 'How it changes', 'Chat', 'Job 0', 'Did A year gets 10% offNow A year gets 20% off.']);
-    assert.doesNotMatch(text(ctx.panel), /\.py/);
+    ctx.view.receive({ type: 'map/worktreeAccount', status: 'written', name: 'cheaper', req: whole.req, account: { writes: 'done', lines: [{ text: 'A year costs 20% less.', part: 'j0' }, { text: 'A letter says so.', off: true }] } });
+    assert.equal(text(unfold(ctx, 'More about this change')), 'A year costs 20% less.A letter says so.Changed A year gets 20% off.Did A year gets 10% off');
+    // Nothing to approve or merge, and no files.
+    assert.deepEqual(ctx.panel.querySelectorAll('button').map(text), ['×', 'How it changes', 'Chat', 'Job 0', 'More about this change', 'Changed A year gets 20% off.Did A year gets 10% off', 'Before it is joined']);
+    assert.doesNotMatch(text(ctx.panel) + text(ctx.talk), /\.py/);
+    // The gecko can be put away, and stays so.
+    press(ctx, 'worktreeHush');
+    assert.deepEqual([ctx.talk.hidden, ctx.root.querySelector('.bn-wt-perch').hidden, lights()[0]], [true, true, 'on']);
     press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
-    assert.deepEqual([ctx.bar.hidden, ctx.panel.hidden], [true, true]);
-    assert.ok(!ctx.bins().some(node => /br-dim/.test(node.className)));
+    assert.deepEqual([ctx.bar.hidden, ctx.panel.hidden, lights().join('')], [true, true, '']);
     // The same row twice, and Esc, go back as well.
-    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
-    press(ctx, 'worktreeOpen', node => node.className.includes('bn-wt-feature') && node.dataset.name === 'students');
+    openRow(ctx, 'students');
+    openRow(ctx, 'students');
     assert.equal(ctx.panel.hidden, true);
-    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
+    openRow(ctx, 'students');
     ctx.shell.dispatch('keydown', { key: 'Escape', target: ctx.bin('job:j2') });
     assert.equal(ctx.panel.hidden, true);
+  } finally { ctx.done(); }
+});
+
+test('a job that changes several parts: each is lit with its own small gecko and its change in one line; a part pressed tells its story, and pressed again it opens', async () => {
+  const ctx = await worktreeMap(features({}, true));
+  try {
+    ctx.say('students', [PRICE, { ...RECEIPT, added: true }], { 'j0.py#price': { was: 'Counts twelve months.', now: 'Takes 20% off a year.' }, 'j1.py#receipt': { now: 'Says who paid.' } }, { writes: 'done', lines: [{ text: 'A year costs less, and the receipt says who paid.' }, { text: 'Nothing else changes.' }] }, STORY);
+    openRow(ctx, 'students');
+    const [one, other] = STORY.parts, classes = key => ctx.bin(key).className;
+    assert.deepEqual(['job:j0', 'job:j1', 'job:j2'].map(key => [ctx.box(key), ctx.bin(key).querySelectorAll('.bn-wt-mini').length]), [['Job 0' + one.line, 1], ['Job 1' + other.line, 1], ['Job 2Does thing 2', 0]]);
+    assert.equal(told(ctx.talk), '×students is changing 2 parts.');
+    assert.equal(ctx.root.querySelector('.bn-wt-perch').hidden, true, 'the speaking gecko sits on none of them');
+    assert.match(ctx.bin('job:j1').attributes['aria-label'], /The receipt also says who paid, students is changing this/);
+    // The card: the whole in a sentence, and what to press. The rest is folded.
+    assert.equal(told(ctx.panel.querySelector('.bn-wt-note')), 'A year costs less, and the receipt says who paid.' + LIT + 'More about this changeBefore it is joined');
+    assert.equal(text(unfold(ctx, 'More about this change')), 'Nothing else changes.Job 0' + one.line + 'Job 1' + other.line);
+    // A lit part, pressed: its story, with the map where it was.
+    ctx.click('job:j1');
+    assert.deepEqual([ctx.probe().path.length, text(ctx.panel.querySelector('#bn-wt-heading')), /bn-wt-open/.test(classes('job:j1')), /bn-wt-open/.test(classes('job:j0'))], [0, 'Job 1', true, false]);
+    assert.equal(told(ctx.panel), 'Job 1← students×Does thing 1Before' + other.before + 'After' + other.after + 'How it runs' + other.runs + 'More about this change');
+    // Something added: the old still happens, and the new was added. The page never says it was replaced.
+    assert.match(told(ctx.panel.querySelector('.after')), /still lists what was bought, and now also/);
+    assert.equal(text(unfold(ctx, 'More about this change')), 'New Says who paid.Look inside this part');
+    plainWords(ctx, 'the story of a part');
+    // How it runs can be put away, and is back when it is pressed.
+    press(ctx, 'worktreeFold');
+    assert.doesNotMatch(told(ctx.panel), /under the total/);
+    unfold(ctx, 'How it runs');
+    // Another lit part: its own story.
+    ctx.click('job:j0');
+    assert.match(told(ctx.panel), new RegExp('^Job 0← students×.*' + one.after));
+    // Back: from the part to the job, then to the project.
+    press(ctx, 'worktreeBack');
+    assert.match(text(ctx.panel), /^students/);
+    ctx.click('job:j1');
+    ctx.shell.dispatch('keydown', { key: 'Escape', target: ctx.bin('job:j1') });
+    assert.match(text(ctx.panel), /^students/);
+    ctx.shell.dispatch('keydown', { key: 'Escape', target: ctx.bin('job:j1') });
+    assert.deepEqual([ctx.panel.hidden, ctx.box('job:j1')], [true, 'Job 1Does thing 1']);
+    // Pressed again while its story is told: inside.
+    openRow(ctx, 'students');
+    ctx.click('job:j1');
+    ctx.click('job:j1');
+    await until(() => ctx.probe().path.length === 1);
+  } finally { ctx.done(); }
+});
+
+test('a changed part with no story yet, or none that could be written: said so, never made up', async () => {
+  const ctx = await worktreeMap(features({}, true));
+  try {
+    openRow(ctx, 'students');
+    assert.equal(ctx.box('job:j0'), 'Job 0Reading what changes here…');
+    ctx.say('students', [PRICE, RECEIPT], {}, { writes: 'done', lines: [] }, { writes: 'done', parts: [{ part: 'j0', line: 'A year costs 20% less.', after: 'A year costs 20% less.' }] });
+    assert.deepEqual(['job:j0', 'job:j1'].map(ctx.box), ['Job 0A year costs 20% less.', 'Job 1Something changes here. Yamori cannot say what yet.']);
+    ctx.click('job:j0');
+    assert.equal(told(ctx.panel.querySelector('.bn-wt-pair')), 'BeforeYamori cannot tell what was true before.AfterA year costs 20% less.');
+    assert.equal(foldOf(ctx, 'How it runs'), undefined, 'nothing is known of it');
+    ctx.click('job:j1');
+    assert.equal(told(ctx.panel.querySelector('.bn-wt-pair')), NO_STORY);
+    // It no longer changes that part: the job's card, and the box is itself again.
+    ctx.view.receive({ ...features({ tag: 't2' }), worktrees: [features().worktrees[0], { ...features().worktrees[1], files: ['j0.py'], places: [{ file: 'j0.py', at: [PLACE0] }] }], req: lastPost(ctx, 'map/worktrees').req });
+    ctx.say('students', [PRICE], {}, { writes: 'done', lines: [] });
+    assert.match(text(ctx.panel), /^students/);
+    assert.equal(ctx.box('job:j1'), 'Job 1Does thing 1');
   } finally { ctx.done(); }
 });
 
@@ -4045,41 +4276,426 @@ test('who is working: a step on the map says what it does in the feature shown, 
   } finally { ctx.done(); }
 });
 
-for (const [clean, line] of [[true, 'These two can be merged.'], [false, 'Git cannot merge these two yet.']])
-  test('who is working: two on one part: both names on it, what the step does in each, and git’s answer: ' + line, async () => {
+for (const [clean, line] of [[true, 'Git can join these two jobs.'], [false, '']])
+  test('who is working: two on one part: inside it both names, what the step does in each, and git’s answer: ' + (line || 'said by the gecko, not on the card'), async () => {
     const ctx = await worktreeMap(features(merging(clean), true));
     try {
       assert.deepEqual(['job:j0', 'job:j1'].map(ctx.names), [['cheaper and students'], ['students']]);
       ctx.say('cheaper', [PRICE], { 'j0.py#price': { now: 'A year gets 20% off.' } });
       ctx.say('students', [PRICE, RECEIPT], { 'j0.py#price': { now: 'Students get 15% off.' }, 'j1.py#receipt': { now: 'Says who paid.' } });
-      ctx.click('job:j0');
+      await ctx.both('j0', 'j0s0');
+      assert.deepEqual(ctx.names('stage:j0s0'), ['cheaper and students']);
       assert.equal(text(ctx.panel), 'Both are changing Job 0×cheaperA year gets 20% off.studentsStudents get 15% off.' + line);
-      assert.deepEqual([ctx.bar.hidden, ctx.probe().path.length], [true, 0], 'the map stays the project');
       assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeThread'), 'the conversation is one feature’s');
+      if (!clean) assert.equal(told(ctx.talk), '× cheaper and students changed the same lines. Git cannot join them.Yamori is still comparing the two.');
       plainWords(ctx, 'two on one part');
-      // From the card to one of them, which says who else is there; and from there back to the two.
+      // From the card to one of them: the job, on the whole map. That git cannot join them is said once.
       press(ctx, 'worktreeOpen', node => node.className.includes('bn-wt-link') && node.dataset.name === 'students');
-      assert.equal(text(ctx.panel), 'studentsCodex · tests failed×How it changesChatJob 0Now Students get 15% off.cheaper is changing this too. ' + line + 'Job 1Now Says who paid.');
+      assert.equal(ctx.probe().path.length, 0);
+      assert.equal(told(ctx.panel), 'studentsCodex · tests failed×How it changesChat' + LIT + 'More about this change' + (clean ? '' : 'The clash with cheaper') + 'Before it is joined');
+      assert.equal(told(ctx.talk), '×students is changing 2 parts.' + (clean ? '' : ' students and cheaper changed the same lines. Git cannot join them.'));
       plainWords(ctx, 'one of the two');
-      press(ctx, 'worktreeMeet', node => node.className.includes('bn-wt-link'));
-      assert.match(text(ctx.panel), /^Both are changing Job 0/);
-      // The part again goes inside it, as it does with nobody there.
+      // The part both change: who else is there, and that one's story of it a press away.
+      ctx.click('job:j0');
+      assert.match(told(ctx.panel), /cheaper is changing this part too\./);
+      press(ctx, 'worktreePart', node => node.dataset.name === 'cheaper');
+      assert.match(told(ctx.panel), /^Job 0← cheaper×/);
+      assert.equal(text(ctx.bar), 'Showing cheaperThe project');
+      // The part itself, pressed again, goes inside.
       ctx.click('job:j0');
       await until(() => ctx.probe().path.length === 1);
     } finally { ctx.done(); }
   });
+
+// Where two features meet, by core (stages/worktree-meets.ts): `students` uses, on Job 1, what `cheaper`
+// changes on Job 0. The words are core's own (meets-words.ts), for these two parts.
+const PLACES = { cheaper: { ...PLACE0, symbol: 'price', file: 'j0.py' }, students: { part: 'j1', stage: 'j1s1', symbol: 'receipt', file: 'j1.py' } };
+const meeting = (over = {}) => ({ how: 'use', state: 'unknown', by: 'cheaper', user: 'students', at: PLACES.cheaper, ends: PLACES,
+  touch: { does: 'Works out the price', sure: true, user: 'Prints the receipt', userSure: true, acts: 'puts it in what it writes', change: { cheaper: { whole: true, values: [] } } },
+  steps: { cheaper: [{ file: 'j0.py', symbol: 'price' }], students: [{ file: 'j1.py', symbol: 'receipt' }] }, ...over });
+// It gives 500 where it gave 5, and the receipt still prints that as dollars.
+const RECEIPT_WRONG = { state: 'bad', why: 'times', times: 100, about: { cheaper: { makes: 'total', thing: 'basket' }, students: { makes: 'receipt', thing: 'order', prints: true } },
+  example: { was: 5, now: 500, read: { was: 5, now: 500, before: '$' } } };
+const words = import('../../core/src/stages/meets-words.ts');
+async function meets(ctx, list, over = {}, about = {}) {
+  const { taleOf } = await words, map = { j0: 'Job 0', j1: 'Job 1' };
+  const told = list.map(meet => ({ ...meet, tale: taleOf(meet, { place: name => map[meet.ends?.[name]?.part] }) }));
+  ctx.view.receive({ type: 'map/worktreeMeets', status: 'read', tag: 'm' + Math.random(), pairs: [{ names: ['cheaper', 'students'], clean: true, meets: told, ...over }], ...about, req: lastPost(ctx, 'map/worktreeMeets').req });
+}
+// Git's answer as the gecko says it: with what it means.
+const GIT = 'Git can join these two jobs. That only means the code goes together, not that the result is right.';
+const gitNot = (where = '', unseen = '', next = '') => ' Two jobs clash: cheaper and students changed the same lines' + where + '. Git cannot join those lines by itself.' + unseen + ' This clash alone does not mean a result is wrong.' + next;
+const AS_NOW = 'This would happen if the two jobs were put together as they are now.';
+const OPEN = 'Yamori has not found a wrong result here, and it has not found that the two are safe together. There is nothing here to approve or reject.';
+const NEVER = /does not fit|do not fit|meets? here|now gives|still reads dollars|Whether that is bad|undefined|NaN|\.py|j0|j1|tidy_up/;
+const litOf = ctx => ['job:j0', 'job:j1', 'job:j2'].map(key => (/bn-wt-lit( bad)?/.exec(ctx.bin(key).className)?.[0] || '').replace('bn-wt-', ''));
+// The parts with the mark of a clash. The mark has no words: the gecko says it, once.
+const clashes = ctx => ['job:j0', 'job:j1', 'job:j2'].filter(key => { const mark = ctx.bin(key).querySelector('.bn-wt-clash'); if (mark) assert.equal(text(mark), ''); return mark; }).map(key => key.slice(4)).join();
+const placed = ctx => JSON.stringify(ctx.bins().map(node => [node.dataset.bin, node.style.left, node.style.top, node.style.width, node.style.height]));
+
+test('two features meet and it goes wrong: the gecko says the result, then why; both parts light up, each says its side, and the line between them what is handed over', async () => {
+  const ctx = await worktreeMap();
+  try {
+    assert.deepEqual(lastPost(ctx, 'map/worktreeMeets').names, ['cheaper', 'students'], 'asked of the open features');
+    assert.deepEqual([ctx.talk.hidden, ctx.link(), litOf(ctx)], [true, '', ['', '', '']], 'nothing until core has read them');
+    const before = placed(ctx);
+    await meets(ctx, [meeting(RECEIPT_WRONG)]);
+    // First the result, with no card open; git's answer after it, on its own.
+    assert.equal(ctx.talk.hidden, false);
+    assert.equal(told(ctx.talk), '×The receipt is wrong. A $5 order would print as $500.' + GIT + 'Why?');
+    assert.equal(ctx.panel.hidden, true);
+    assert.deepEqual(litOf(ctx), ['lit bad', 'lit bad', ''], 'both parts of it, and no other');
+    assert.equal(ctx.tells('job:j0'), 'A $5 basket now comes out as 500It used to come out as $5');
+    assert.equal(ctx.tells('job:j1').trim(), 'Receipt says $500The customer paid $5');
+    // Told without colour too: the mark is on the part that comes out wrong.
+    assert.deepEqual(['job:j0', 'job:j1'].map(key => ctx.bin(key).querySelectorAll('.bn-wt-bad-mark').length), [0, 1]);
+    assert.equal(ctx.link(), '500handed to Job 1');
+    assert.equal(ctx.root.querySelectorAll('.bn-meet-line').length, 1);
+    assert.match(ctx.bin('job:j1').attributes['aria-label'], /Receipt says \$500/);
+    press(ctx, 'worktreeWhy');
+    assert.equal(told(ctx.talk), '×The receipt is wrong. A $5 order would print as $500.Job 0 now counts cents, so $5 becomes 500. Job 1 still prints that number as dollars, so the receipt says $500.' + AS_NOW + GIT);
+    assert.equal(placed(ctx), before, 'no box moves');
+    for (const said of [ctx.talk, ctx.bin('job:j0').querySelector('.bn-wt-tells'), ctx.bin('job:j1').querySelector('.bn-wt-tells')]) assert.doesNotMatch(text(said), NEVER);
+    // The card of a stage where they meet, a second look, says the same.
+    await ctx.both('j1', 'j1s1');
+    assert.match(text(ctx.panel), /^Job 0 and Job 1× The receipt is wrong\. A \$5 order would print as \$500\.Job 0 now counts cents/);
+    assert.match(text(ctx.panel), /cheaperA \$5 basket now comes out as 500\.It used to come out as \$5\.studentsReceipt says \$500\.The customer paid \$5\.Git can join these two jobs\./);
+    plainWords(ctx, 'the card of the two');
+    // Each job's own card has it folded, and its gecko says the result beside what the job changes.
+    press(ctx, 'worktreeOpen', node => node.className.includes('bn-wt-link') && node.dataset.name === 'cheaper');
+    assert.match(told(ctx.talk), /^×.*cheaper.* The receipt is wrong\. A \$5 order would print as \$500\.Why\?$/);
+    assert.deepEqual(litOf(ctx), ['', '', ''], 'only what the job changes is lit');
+    assert.match(text(unfold(ctx, 'What goes wrong with students')), /^The receipt is wrong\. A \$5 order would print as \$500\.Show both sides/);
+    assert.doesNotMatch(text(ctx.panel), NEVER);
+    // Both sides again, from there: the picture, the gecko, and no card saying the same. Put away, the job is back.
+    press(ctx, 'worktreeSee', node => text(node) === 'Show both sides');
+    assert.deepEqual([ctx.panel.hidden, litOf(ctx), ctx.link()], [true, ['lit bad', 'lit bad', ''], '500handed to Job 1']);
+    assert.match(told(ctx.talk), /Job 0 now counts cents/);
+    press(ctx, 'worktreeHush');
+    assert.deepEqual([ctx.panel.hidden, text(ctx.bar)], [false, 'Showing cheaperThe project']);
+  } finally { ctx.done(); }
+});
+
+test('a lit part still opens, and inside it the stage of the meeting says the same', async () => {
+  const ctx = await worktreeMap();
+  try {
+    await meets(ctx, [meeting(RECEIPT_WRONG)]);
+    ctx.click('job:j0');
+    await until(() => ctx.probe().path.length === 1);
+    ctx.system('j0');
+    await until(() => ctx.bins().some(node => String(node.dataset.bin).startsWith('stage:')));
+    const stages = ctx.bins().filter(node => String(node.dataset.bin).startsWith('stage:'));
+    assert.deepEqual(stages.filter(node => /bn-wt-lit/.test(node.className)).map(node => [node.dataset.bin, text(node.querySelector('.bn-wt-tells'))]), [['stage:j0s0', 'A $5 basket now comes out as 500It used to come out as $5']]);
+    assert.equal(ctx.link(), '', 'the other part is not on this level');
+    assert.equal(ctx.talk.hidden, false);
+  } finally { ctx.done(); }
+});
+
+test('two features meet and nothing can tell whether that is bad: folded on the card of each; both sides show what each does, and no result', async () => {
+  const ctx = await worktreeMap();
+  try {
+    const FIRST = 'One job is changing how Job 0 works out the price. In another job, Job 1 uses that. Yamori cannot tell whether that would make a result wrong.', MEETS = 'Where it meets students';
+    await meets(ctx, [meeting()]);
+    assert.deepEqual([ctx.talk.hidden, litOf(ctx), ctx.link()], [true, ['', '', ''], ''], 'at first look nothing is said of it');
+    openRow(ctx, 'cheaper');
+    assert.doesNotMatch(told(ctx.talk), /cannot tell/);
+    assert.match(text(unfold(ctx, MEETS)), new RegExp('^' + FIRST + 'Show both sides'));
+    press(ctx, 'worktreeSee');
+    assert.equal(told(ctx.talk), '×' + FIRST + 'Job 0 works out the price. Yamori cannot say in plain words what is different there now.Job 1 asks Job 0 for this when it prints the receipt, and puts it in what it writes.' + OPEN + GIT);
+    assert.deepEqual(litOf(ctx), ['lit', 'lit', ''], 'both, quieter than a bad one');
+    assert.equal(ctx.root.querySelectorAll('.bn-wt-bad-mark').length, 0);
+    assert.equal(ctx.link(), 'used by Job 1');
+    assert.deepEqual([ctx.tells('job:j0'), ctx.tells('job:j1')], ['Being changed: how it works out the priceWhat is different is not known', 'Uses Job 0 when it prints the receiptIt puts it in what it writes']);
+    // The words for exactly this change: said on the part and in Why, the same.
+    ctx.say('cheaper', [PRICE], { 'j0.py#price': { was: 'A year gets 10% off.', now: 'A year gets 20% off.' } });
+    assert.match(told(ctx.talk), /Job 0 works out the price\. With this change: a year gets 20% off\. Before: a year gets 10% off\.Job 1 asks/);
+    assert.equal(ctx.tells('job:j0'), 'With this change: a year gets 20% offBefore: a year gets 10% off');
+    assert.doesNotMatch(told(ctx.talk), /safe\b(?! together)|no longer/);
+    assert.doesNotMatch(told(ctx.talk), NEVER);
+    // They no longer meet: the job it was opened from is back.
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, []);
+    assert.deepEqual([ctx.panel.hidden, text(ctx.bar), litOf(ctx), foldOf(ctx, MEETS)], [false, 'Showing cheaperThe project', ['', '', ''], undefined]);
+  } finally { ctx.done(); }
+});
+
+test('what else either job changes in the same part is never told as the reason of this meeting', async () => {
+  const ctx = await worktreeMap();
+  try {
+    // The one that prints the receipt changes another step too, and the price step changes in a way that
+    // does not reach what it hands over.
+    ctx.say('cheaper', [PRICE, { ...PRICE, symbol: 'price_limit' }], { 'j0.py#price': { now: 'Forgets a price after a day.' }, 'j0.py#price_limit': { now: 'Keeps 24 prices.' } });
+    ctx.say('students', [RECEIPT], { 'j1.py#receipt': { now: 'Stores a value under a name.' } });
+    const touch = { ...meeting().touch, change: { cheaper: { whole: false, values: [] } } };
+    await meets(ctx, [meeting({ touch })]);
+    sides(ctx, 'cheaper', 'Where it meets students');
+    for (const said of [told(ctx.talk), ctx.tells('job:j0'), ctx.tells('job:j1')]) assert.doesNotMatch(said, /24|Forgets|Stores|under a name/i);
+    // A step the map and the code say nothing of: that is said, and nothing in its place.
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, [meeting({ touch: { change: { cheaper: { whole: false, values: [] } } } })]);
+    openRow(ctx, 'cheaper');
+    sides(ctx, 'cheaper', 'Where it meets students');
+    assert.match(told(ctx.talk), /^×One job is changing a step of Job 0\. In another job, Job 1 uses that step\. .*Yamori cannot say in plain words what this step of Job 0 does, or what is different there now\.Job 1 asks Job 0 for this\. Yamori cannot say in plain words what for\./);
+  } finally { ctx.done(); }
+});
+
+test('two features that fit: nothing is said on the map or on their cards; fixed or landed, the picture goes', async () => {
+  const ctx = await worktreeMap();
+  try {
+    await meets(ctx, [meeting(RECEIPT_WRONG)]);
+    assert.deepEqual(litOf(ctx), ['lit bad', 'lit bad', '']);
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, [meeting({ state: 'fine' })]);
+    assert.deepEqual([ctx.talk.hidden, litOf(ctx), ctx.root.querySelectorAll('.bn-wt-bad-mark').length, ctx.link()], [true, ['', '', ''], 0, '']);
+    openRow(ctx, 'cheaper');
+    assert.deepEqual(ctx.panel.querySelectorAll('.bn-wt-fold').map(text), ['Before it is joined'], 'nothing to tell of the other');
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    // Inside the part, where both names are: how they fit.
+    await ctx.both('j0', 'j0s0');
+    assert.match(text(ctx.panel), /Two jobs fit together\. One job changed how Job 0 works out the price, and Job 1 already goes by the new way, in another job\.Job 0 works out the price\..*There is nothing to sort out here\./);
+    assert.doesNotMatch(text(ctx.panel), /cannot|safe/);
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, []);
+    assert.deepEqual([ctx.talk.hidden, ctx.panel.hidden, ctx.link()], [true, true, '']);
+  } finally { ctx.done(); }
+});
+
+test('git cannot join the two: said once, by the gecko, with both jobs named; the parts that hold the clash wear its mark; it is told apart from a wrong result', async () => {
+  const ctx = await worktreeMap(features({}, true));
+  const at = (part, how = 'lines', more = {}) => ({ part, stage: part + 's1', how, ...more }), ONCE = ' cheaper and students changed the same lines. Git cannot join them.';
+  try {
+    await meets(ctx, [meeting()], { clean: false, clash: { how: 'lines', at: [at('j1'), at('j2')] } });
+    // Before any job is pressed: both named, what both did, what git cannot do, and what is known of the result.
+    assert.equal(told(ctx.talk), '×' + ONCE + 'Yamori cannot tell whether a result is wrong.');
+    assert.equal(clashes(ctx), 'j1,j2');
+    assert.deepEqual([litOf(ctx), ctx.panel.hidden, ctx.link()], [['', '', ''], true, ''], 'the system stays as it is');
+    const often = () => (text(ctx.panel) + text(ctx.root.querySelector('.bn-wt-line')) + text(ctx.talk) + ctx.bins().map(text).join('')).split('Git cannot join').length - 1;
+    assert.equal(often(), 1, 'on the line, the boxes, the card and with the gecko: once');
+    plainWords(ctx, 'a clash at first look');
+    openRow(ctx, 'cheaper');
+    assert.equal(clashes(ctx), 'j1,j2', 'neither is changed by both: wherever git gave up');
+    assert.deepEqual(litOf(ctx), ['', '', ''], 'the clash makes no meeting bad');
+    assert.match(ctx.bin('job:j2').attributes['aria-label'], /part of the clash/);
+    assert.ok(told(ctx.talk).endsWith(ONCE), told(ctx.talk));
+    // Once: not again on the card, not even in its fold, and not on a part.
+    unfold(ctx, 'The clash with students');
+    assert.equal(often(), 1);
+    // On what both change, when there is such a part.
+    await meets(ctx, [meeting()], { clean: false, clash: { how: 'lines', at: [at('j0'), at('j2')] } });
+    assert.equal(clashes(ctx), 'j0');
+    // One took away what the other changed.
+    await meets(ctx, [meeting()], { clean: false, clash: { how: 'gone', at: [at('j0', 'gone', { gone: 'students' })], off: true } });
+    assert.match(told(ctx.talk), /cheaper changed what students removed\. Git cannot join that\.$/);
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    // A wrong result and a clash: each in its own words, before anything is pressed.
+    await meets(ctx, [meeting(RECEIPT_WRONG)], { clean: false, clash: { how: 'lines', at: [at('j1')] } });
+    assert.deepEqual([litOf(ctx), clashes(ctx)], [['lit bad', 'lit bad', ''], 'j1']);
+    assert.equal(told(ctx.talk), '×The receipt is wrong. A $5 order would print as $500.' + gitNot(' in Job 1') + 'Why?');
+    assert.match(ctx.tells('job:j1'), /Receipt says \$500/);
+    assert.doesNotMatch(text(ctx.talk), NEVER);
+    // Some of it is where the map has nothing.
+    await meets(ctx, [meeting(RECEIPT_WRONG)], { clean: false, clash: { how: 'lines', at: [at('j2'), at('j0', 'gone', { gone: 'students' })], off: true } });
+    assert.ok(told(ctx.talk).includes(gitNot(' in Job 2', ' The map cannot show all of it.')), told(ctx.talk));
+    assert.equal(clashes(ctx), 'j0,j2');
+    // Nothing else of them meets: the clash is still told, and marked, once a job is pressed.
+    await meets(ctx, [{ how: 'git', state: 'unknown', steps: { cheaper: [], students: [] } }], { clean: false, clash: { how: 'gone', at: [at('j2', 'gone')] } });
+    openRow(ctx, 'students');
+    assert.match(told(ctx.talk), /One of students and cheaper changed what the other removed\. Git cannot join that\.$/);
+    assert.equal(clashes(ctx), 'j2');
+    // They agree otherwise: the clash is told all the same, and that it is not a wrong result.
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    await meets(ctx, [], { clean: false, clash: { how: 'lines', at: [at('j0')] } });
+    assert.equal(told(ctx.talk), '×' + ONCE + 'This alone does not mean a result is wrong.');
+    // Git can: no mark, whatever the meeting, and nothing said at first look.
+    await meets(ctx, [meeting()]);
+    assert.deepEqual([ctx.talk.hidden, clashes(ctx)], [true, '']);
+    openRow(ctx, 'students');
+    assert.deepEqual([clashes(ctx), /Git/.test(told(ctx.talk))], ['', false]);
+    assert.ok(!ctx.posts.some(post => /[Mm]erge|[Rr]esolve|handToAgent/.test(post.type)), 'nothing is joined, and no agent is told');
+  } finally { ctx.done(); }
+});
+
+test('what becomes of a clash: the manager plans it and its plan is read on the map; with no manager the person chooses', async () => {
+  const ctx = await worktreeMap();
+  const next = (next, how = 'lines') => meets(ctx, [meeting()], { clean: false, clash: { how, at: [{ part: 'j1', stage: 'j1s1', how }], next } });
+  // In the fold of the clash, on the job's card.
+  const says = said => assert.ok(text(unfold(ctx, 'The clash with students')).includes('would make a result wrong.' + said + 'Show both sides'), text(unfold(ctx, 'The clash with students')));
+  const plan = { changed: 'Cheaper takes a tenth off. Students pay half.', keeps: 'Both, the better one for each buyer.', decide: 'Whether a student may have both.' };
+  const NOBODY = /[Aa]n agent|start|does not do the joining|\.py/;
+  const links = () => ctx.shell.querySelectorAll('button').filter(node => node.dataset.bins === 'worktreePlan').length;
+  try {
+    await next({ state: 'telling' });
+    openRow(ctx, 'cheaper');
+    says('Yamori is telling the manager of both jobs, who will plan how the lines go together. Nothing is joined until you agree.');
+    await next({ state: 'planning' });
+    says('The manager is planning how the lines go together, and will bring the plan back here. Nothing is joined until you agree.');
+    assert.equal(links(), 0);
+    await next({ state: 'none' });
+    says('The manager has not brought a plan back. Nothing has been joined.');
+    await next({ state: 'none', why: 'The two want opposite things.' });
+    says('The manager could not write a plan: the two want opposite things. Nothing has been joined.');
+    await next({ state: 'you' });
+    says('You have to choose how they go together. Nothing is joined until you agree.');
+    assert.doesNotMatch(text(unfold(ctx, 'The clash with students')).replace(/Send to.*$/, ''), NOBODY);
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    const FIRST = '× cheaper and students changed the same lines. Git cannot join them.Yamori cannot tell whether a result is wrong.';
+    assert.equal(told(ctx.talk), FIRST);
+    await next({ state: 'planning' });
+    assert.equal(told(ctx.talk), FIRST + ' The manager is planning how the lines go together, and will bring the plan back here.');
+    // Put away: nothing of it is left, until there is a plan to decide on.
+    press(ctx, 'worktreeHush');
+    assert.deepEqual([ctx.talk.hidden, clashes(ctx)], [true, '']);
+    await next({ state: 'plan', plan });
+    assert.equal(told(ctx.talk), FIRST + ' The manager has a plan for you to decide on. Nothing has been joined.Read the plan');
+    press(ctx, 'worktreePlan');
+    assert.equal(ctx.panel.hidden, false);
+    // One button beside the plan, the gecko's, and it is about the plan.
+    const sends = ctx.shell.querySelectorAll('button').filter(node => node.dataset.bins === 'worktreeSendTo');
+    assert.deepEqual(sends.map(node => [node.dataset.where, node.dataset.key.endsWith('plan')]), [['talk', true]]);
+    assert.equal(told(ctx.panel), 'The manager’s plancheaper and students×What each job changed' + plan.changed + 'What the plan keeps' + plan.keeps + 'What you need to decide' + plan.decide + 'Nothing has been joined. The manager waits for your answer in its chat.');
+    plainWords(ctx, 'the plan');
+    // A newer one while it is read.
+    await next({ state: 'plan', plan: { text: 'Keep both.' } });
+    assert.match(text(ctx.panel), /students×Keep both\.Nothing has been joined/);
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-close'));
+    assert.equal(ctx.panel.hidden, true);
+    // From the job's gecko and from its fold too; put away, the job is back.
+    openRow(ctx, 'cheaper');
+    says('The manager has a plan for you to decide on. Nothing has been joined.'.replace(/$/, 'Read the plan'));
+    assert.equal(links(), 2);
+    press(ctx, 'worktreePlan', node => node.closest?.('.bn-wt-talk'));
+    assert.match(text(ctx.panel), /^The manager’s plan/);
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-close'));
+    assert.match(text(ctx.panel), /^cheaper/);
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    // Git can join them after all: the plan is gone, and nothing is said of a manager.
+    press(ctx, 'worktreePlan');
+    await meets(ctx, [meeting()]);
+    assert.deepEqual([ctx.panel.hidden, ctx.talk.hidden, links()], [true, true, 0]);
+    assert.ok(!ctx.posts.some(post => /[Mm]erge|[Rr]esolve|handToAgent/.test(post.type)), 'the page asks nobody and joins nothing');
+  } finally { ctx.done(); }
+});
+
+test('a meeting the map has no place for is on the cards of the two, and drawn on no part', async () => {
+  const ctx = await worktreeMap();
+  try {
+    await meets(ctx, [meeting({ how: 'file', at: undefined, ends: undefined, touch: { file: 'page', change: {} }, by: undefined, user: undefined })], { clean: false, clash: { how: 'lines', at: [], off: true } });
+    assert.deepEqual([ctx.talk.hidden, litOf(ctx), ctx.link(), ctx.tells('job:j0')], [false, ['', '', ''], '', '']);
+    assert.match(told(ctx.talk), /^× cheaper and students changed the same lines\. Git cannot join them\.Yamori cannot tell/);
+    assert.equal(clashes(ctx), '', 'no part is guessed');
+    openRow(ctx, 'cheaper');
+    assert.match(text(unfold(ctx, 'The clash with students')), /^Two jobs are changing the same written page of the project\. Yamori cannot tell whether what they write still agrees\. The map does not show it\./);
+    assert.ok(!ctx.panel.querySelectorAll('button').some(node => node.dataset.bins === 'worktreeSee'), 'there are no two sides to show');
+    assert.equal(clashes(ctx), '', 'no part is guessed');
+    plainWords(ctx, 'off the map');
+    // Beside one with a place: that one is told, with both sides to see.
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, [meeting({ how: 'file', at: undefined, ends: undefined }), meeting()]);
+    press(ctx, 'worktreeSee', () => unfold(ctx, 'Where it meets students'));
+    assert.match(text(ctx.talk.querySelector('.first')), /In another job, Job 1 uses that/);
+    press(ctx, 'worktreeHush');
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    // Only one side has a place: that one is lit, and no line is drawn to a guessed one.
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, [meeting({ ...RECEIPT_WRONG, ends: { students: PLACES.students } })]);
+    assert.deepEqual([litOf(ctx), ctx.link()], [['', 'lit bad', ''], '']);
+  } finally { ctx.done(); }
+});
+
+test('meetings in different parts: only the parts of the one the gecko speaks of are lit', async () => {
+  const ctx = await worktreeMap();
+  try {
+    const here = { cheaper: PLACES.cheaper, students: { ...PLACES.cheaper, symbol: 'other' } };
+    await meets(ctx, [meeting(RECEIPT_WRONG), meeting({ ...{ ...RECEIPT_WRONG, example: { was: 7, now: 700, read: { was: 7, now: 700, before: '$' } } }, ends: { cheaper: PLACES.students, students: { ...PLACES.students, symbol: 'other' } }, at: PLACES.students })]);
+    assert.deepEqual(litOf(ctx), ['lit bad', 'lit bad', '']);
+    press(ctx, 'worktreeNext');
+    assert.deepEqual([litOf(ctx), ctx.link()], [['', 'lit bad', ''], ''], 'both sides in one part: that one, and no line');
+    assert.match(text(ctx.talk.querySelector('.first')), /\$7 order would print as \$700/);
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    await meets(ctx, [meeting({ ...RECEIPT_WRONG, ends: here })]);
+    assert.match(text(ctx.talk.querySelector('.first')), /^The receipt is wrong/);
+    assert.deepEqual([litOf(ctx), ctx.link()], [['lit bad', '', ''], '']);
+  } finally { ctx.done(); }
+});
+
+test('several wrong results: one is said, the next is a press away, and one put away stays away; the gecko still opens the notes', async () => {
+  const ctx = await worktreeMap();
+  try {
+    const priced = n => meeting({ ...RECEIPT_WRONG, example: { was: n, now: n * 100, read: { was: n, now: n * 100, before: '$' } } });
+    await meets(ctx, [meeting(), priced(5), priced(5), priced(7)]);
+    const first = () => text(ctx.talk.querySelector('.first'));
+    assert.match(first(), /\$5 order would print as \$500/);
+    press(ctx, 'worktreeWhy');
+    press(ctx, 'worktreeNext');
+    assert.match(first(), /\$7 order would print as \$700/, 'the same one twice is told once, and one that is not known is not told here');
+    // Another place, not more of the last one's Why.
+    assert.deepEqual([text(ctx.talk.querySelector('.again')), ctx.talk.querySelectorAll('.why').length], ['Another place where two jobs meet', 0]);
+    press(ctx, 'worktreeNext');
+    assert.match(first(), /\$5 order/);
+    press(ctx, 'worktreeHush');
+    assert.match(first(), /\$7 order/);
+    press(ctx, 'worktreeHush');
+    assert.equal(ctx.talk.hidden, true);
+    await meets(ctx, [meeting(), priced(5)]);
+    assert.equal(ctx.talk.hidden, true, 'put away is put away');
+    assert.deepEqual([litOf(ctx), ctx.link()], [['', '', ''], ''], 'and so is its picture');
+    // The card of a job still has it, and brings the picture back.
+    sides(ctx, 'cheaper', 'What goes wrong with students');
+    assert.match(first(), /The receipt is wrong/);
+    assert.deepEqual(litOf(ctx), ['lit bad', 'lit bad', '']);
+    press(ctx, 'worktreeHush');
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    await meets(ctx, [priced(9)]);
+    assert.match(first(), /\$9 order would print as \$900/, 'something else that goes wrong is said');
+    assert.notEqual(ctx.root.querySelector('#bn-yamori-pin').hidden, false);
+    press(ctx, 'yamoriToggle');
+    assert.equal(ctx.root.querySelector('#bn-yamori-pin').hidden, false);
+  } finally { ctx.done(); }
+});
+
+test('one that only tidies is not named beside one that changes something; what core did not read yet stands as before', async () => {
+  const ctx = await worktreeMap(features(merging(true), true));
+  try {
+    assert.deepEqual(ctx.names('job:j0'), ['cheaper and students'], 'until core has read the two');
+    ctx.say('cheaper', [PRICE]);
+    ctx.say('students', [TIDY, RECEIPT]);
+    await meets(ctx, [], { tidy: { cheaper: [], students: [{ file: 'j0.py', symbol: 'tidy_up' }] } });
+    assert.deepEqual(['job:j0', 'job:j1'].map(ctx.names), [['cheaper'], ['students']]);
+    // Asked again with the tag of what it has: the same is said in one word.
+    ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    ctx.view.receive({ type: 'map/worktreeMeets', status: 'read', same: true, tag: 'x', req: lastPost(ctx, 'map/worktreeMeets').req });
+    assert.deepEqual(ctx.names('job:j0'), ['cheaper']);
+  } finally { ctx.done(); }
+});
+
+test('where features meet is asked one question at a time: what changes meanwhile is asked after the answer', async () => {
+  const ctx = await worktreeMap();
+  try {
+    const asked = () => ctx.posts.filter(post => post.type === 'map/worktreeMeets').length;
+    assert.equal(asked(), 1);
+    // Agents save while the first look is still being read: nothing is asked twice, and no answer is lost.
+    for (let i = 0; i < 3; i++) ctx.view.receive({ type: 'map/worktreeMeetsChanged', req: 0 });
+    assert.equal(asked(), 1);
+    await meets(ctx, [meeting(RECEIPT_WRONG)], {}, { status: 'reading' });
+    assert.equal(ctx.link(), '500handed to Job 1', 'told of as each two are read');
+    assert.equal(asked(), 1);
+    await meets(ctx, [meeting()]);
+    await until(() => asked() === 2);
+    assert.equal(asked(), 2, 'once more, for all that changed');
+  } finally { ctx.done(); }
+});
 
 test('who is working: when they change different steps of a part, each one’s own; with no answer from git, nothing is said of merging', async () => {
   const ctx = await worktreeMap(features({}, true));
   try {
     ctx.say('cheaper', [PRICE], { 'j0.py#price': { now: 'A year gets 20% off.' } });
     ctx.say('students', [{ ...TIDY, key: 'j0.py#total', symbol: 'total' }]);
-    ctx.click('job:j0');
+    await ctx.both('j0', 'j0s0');
     assert.equal(text(ctx.panel), 'Both are changing Job 0×cheaperA year gets 20% off.studentsstudents is changing this');
     // They no longer meet: the card goes, and the map is the project.
     ctx.view.receive({ ...features({ tag: 't2' }), req: lastPost(ctx, 'map/worktrees').req });
     assert.equal(ctx.panel.hidden, true);
-    assert.deepEqual(ctx.names('job:j0'), ['cheaper']);
+    assert.deepEqual(ctx.names('stage:j0s0'), ['cheaper']);
   } finally { ctx.done(); }
 });
 
@@ -4093,35 +4709,38 @@ test('who is working: a folder that is not trusted never asks for a sentence, an
     press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
     ctx.view.receive({ type: 'map/worktreeWords', status: 'failed', name: 'students', req: lastPost(ctx, 'map/worktreeWords').req });
     ctx.view.receive({ type: 'map/worktreeAccount', status: 'failed', name: 'students', req: lastPost(ctx, 'map/worktreeAccount').req });
-    assert.match(text(ctx.panel), /Job 1 students is changing this step: “Writes the receipt”\.$/);
+    assert.equal(told(ctx.panel.querySelector('.bn-wt-pair')), NO_STORY);
+    assert.match(text(unfold(ctx, 'More about this change')), /Changing “Writes the receipt”$/);
   } finally { ctx.done(); }
 });
 
 test('who is working: changes that are not on the map: the card says so once, and still how the system changes', async () => {
   const ctx = await worktreeMap(features({ worktrees: [...features().worktrees, worktree('papers', { who: { agent: 'claude', state: 'done' }, files: ['docs/a.md', 'docs/b.md', 'c.md'], changed: 3 })] }));
   try {
-    const card = () => text(ctx.panel.querySelector('.bn-wt-note')), again = name => press(ctx, 'worktreeOpen', node => node.dataset.name === name);
-    const OFF = 'What it is changing is not on the map yet.';
-    again('students');
-    assert.equal(card(), 'Reading how it changes the system…Job 1students is changing this part.');
+    const card = () => told(ctx.panel.querySelector('.bn-wt-note')).replace(/Before it is joined$/, '');
+    const OFF = 'What it is changing is not on the map yet.', WAIT = 'Reading how it changes the system…';
+    openRow(ctx, 'students');
     const off = { ...features({ tag: 't2', worktrees: [features().worktrees[0], { ...features().worktrees[1], places: [], stages: [] }] }) };
     ctx.view.receive({ ...off, req: lastPost(ctx, 'map/worktrees').req });
+    assert.deepEqual(['job:j0', 'job:j1', 'job:j2'].filter(key => /bn-wt-on/.test(ctx.bin(key).className)), [], 'no part is guessed');
     // What the commits say stands until the account is written.
     const CARD = { ...HELPER, key: 'y.py#card', symbol: 'card', added: undefined }, MORE = { ...CARD, key: 'y.py#more', symbol: 'more' };
     ctx.say('students', [HELPER, CARD, MORE], undefined, { plain: true, writes: 'asked', lines: [{ text: 'Students pay less.' }] });
-    assert.equal(card(), 'Students pay less.Reading how it changes the system…' + OFF);
+    assert.equal(card(), 'Students pay less.' + WAIT + OFF);
     const lines = ['A student pays 15% less.', 'The receipt says why it costs less.', 'Two prices never add up.', 'A teacher pays the full price.'];
     ctx.view.receive({ type: 'map/worktreeAccount', status: 'written', name: 'students', req: lastPost(ctx, 'map/worktreeAccount').req, account: { writes: 'done', lines: lines.map(line => ({ text: line, off: true })) } });
-    // The account, all of it, and that is all: the changed steps are the inside of the program.
-    const TOLD = lines.slice(0, 2).join('') + OFF + lines.slice(2).join('');
+    // Two sentences of the account, the rest folded; the changed steps are the inside of the program.
+    const TOLD = lines.slice(0, 2).join('') + OFF + 'More about this change';
     assert.equal(card(), TOLD);
-    ctx.say('students', [HELPER, CARD, MORE], { 'x.py#is_student': { now: 'Tells a student by their mail address.' } }, { writes: 'done', lines: lines.map(line => ({ text: line, off: true })) });
+    ctx.say('students', [HELPER, CARD, MORE], { 'x.py#is_student': { now: 'Tells a student by their mail address.' } }, { writes: 'done', lines: lines.map(line => ({ text: line, off: true })) }, { writes: 'done', about: 'what a student pays', parts: [] });
     assert.equal(card(), TOLD);
-    // No part is made up, and there is nothing to press that would open nothing.
-    assert.deepEqual([ctx.panel.querySelectorAll('.bn-wt-part').length, ctx.panel.querySelector('.bn-wt-note').querySelectorAll('button').length], [0, 0]);
+    assert.equal(text(unfold(ctx, 'More about this change')), lines.slice(2).join(''));
+    // The gecko says it all the same, and that the map has no place for it.
+    assert.equal(told(ctx.talk), '×students is changing what a student pays. The map does not show where.');
+    assert.equal(ctx.root.querySelector('.bn-wt-perch').hidden, true);
     // A feature that only writes documents.
     ctx.view.receive({ type: 'map/worktrees', ...features({ tag: 't3', worktrees: [features().worktrees[0], worktree('papers', { who: { agent: 'claude', state: 'done' }, files: ['docs/a.md', 'docs/b.md', 'c.md'], changed: 3 })] }), req: lastPost(ctx, 'map/worktrees').req });
-    again('papers');
+    openRow(ctx, 'papers');
     ctx.say('papers', [], {}, { lines: [], quiet: true, writes: 'done' });
     assert.equal(card(), 'It does the same as before.');
     plainWords(ctx, 'not on the map');
@@ -4133,14 +4752,14 @@ test('who is working: the note never falls back to a file’s name, whatever cou
   const ctx = await worktreeMap(features({ worktrees: [features().worktrees[0], worktree('papers', { who: { agent: 'claude', state: 'done' }, files, changed: 3 })] }));
   try {
     const note = () => ctx.panel.querySelector('.bn-wt-note');
-    const clean = state => { for (const words of [text(note()), ...note().querySelectorAll('*').map(node => node.attributes?.title || node.title || '')]) assert.doesNotMatch(words, /[Ss]tore|worktree-thread|live-alerts|\.(ts|md)\b|It changes |is_student|\d+ steps?/, state); };
+    const said = () => told(note()).replace(/Before it is joined$/, ''), clean = state => { for (const words of [text(note()), text(ctx.talk), ...note().querySelectorAll('*').map(node => node.attributes?.title || node.title || '')]) assert.doesNotMatch(words, /[Ss]tore|worktree-thread|live-alerts|\.(ts|md)\b|It changes |is_student|\d+ steps?/, state); };
     const OFF = 'What it is changing is not on the map yet.', NONE = 'How it changes the system is not known yet.', WAIT = 'Reading how it changes the system…';
     const answer = message => ctx.view.receive({ type: 'map/worktreeChanges', name: 'papers', ...message, req: lastPost(ctx, 'map/worktreeChanges', 'papers').req });
     press(ctx, 'worktreeOpen', node => node.dataset.name === 'papers');
-    assert.equal(text(note()), WAIT);
+    assert.equal(said(), WAIT);
     // Right after a start the project's own code is still being read: that is no answer, and it asks again.
     answer({ status: 'later' });
-    assert.equal(text(note()), WAIT);
+    assert.equal(said(), WAIT);
     const row = { ...HELPER, file: files[0] };
     const states = {
       'the model is asked': [{ status: 'read', changes: [row], writes: 'asked', account: { lines: [], plain: true, writes: 'asked' } }, WAIT + OFF],
@@ -4148,42 +4767,89 @@ test('who is working: the note never falls back to a file’s name, whatever cou
       'nothing but files is known': [{ status: 'read', changes: [], writes: 'done', account: { lines: [], plain: true, writes: 'untrusted' } }, OFF + NONE],
       'it cannot be read': [{ status: 'missing' }, OFF + NONE],
     };
-    for (const [state, [message, said]] of Object.entries(states)) { answer(message); assert.equal(text(note()), said, state); clean(state); }
+    for (const [state, [message, words]] of Object.entries(states)) { answer(message); assert.equal(said(), words, state); clean(state); }
     // The model's answer was no good.
     answer(states['the model is asked'][0]);
     ctx.view.receive({ type: 'map/worktreeAccount', status: 'failed', name: 'papers', req: lastPost(ctx, 'map/worktreeAccount').req });
-    assert.equal(text(note()), OFF + NONE);
+    assert.equal(said(), OFF + NONE);
     clean('it failed');
   } finally { ctx.done(); }
 });
 
-test('who is working: how it changes is a sentence or two, then each part with the steps that change what it does', async () => {
+test('who is working: more about a change is its steps, those that change what the part does; one that only supports another stays out', async () => {
   const ctx = await worktreeMap();
   try {
     const at = (key, part, over) => ({ ...PRICE, part, partName: part, key, symbol: key, ...over }), said = (words, part) => ({ text: words, ...(part ? { part } : { off: true }) });
     const many = Array.from({ length: 14 }, (_, n) => at('m' + n, 'j0'));
-    ctx.say('cheaper', [at('e', 'j2'), at('later', 'j0', { words: 'Counts the seats.' }), ...many, at('fresh', 'j0', { added: true, words: 'Sends a letter' }), at('inside', 'j0'), at('alone', 'j1'), at('home', 'j0', { step: undefined }), at('type', 'j0', { detail: true }), HELPER],
-      { e: { was: 'Does e.', now: 'Does e.' }, type: { now: 'Names a type.' }, home: { now: 'Helps out.' }, inside: { was: 'Reads one line.', now: 'Reads two lines.', inner: true }, alone: { now: 'Counts lines.', inner: true }, ...Object.fromEntries(many.map(row => [row.key, { was: 'Did ' + row.key + '.', now: 'Does ' + row.key + '.' }])) },
-      { writes: 'done', lines: [said('Does x.'), said('Does b.', 'j0'), said('Does y.'), said('Does c.', 'j0')] });
-    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
-    const note = () => ctx.panel.querySelector('.bn-wt-note');
-    const list = () => note().querySelectorAll('section').map(node => [text(node.querySelector('h4')), node.querySelectorAll('li').map(text)]);
-    assert.equal(text(note().children[0]), 'Does x.Does b.');
+    ctx.say('cheaper', [at('later', 'j0', { words: 'Counts the seats.' }), ...many, at('fresh', 'j0', { added: true, words: 'Sends a letter' }), at('inside', 'j0'), at('home', 'j0', { step: undefined }), at('type', 'j0', { detail: true }), HELPER],
+      { type: { now: 'Names a type.' }, home: { now: 'Helps out.' }, inside: { was: 'Reads one line.', now: 'Reads two lines.', inner: true }, ...Object.fromEntries(many.map(row => [row.key, { was: 'Did ' + row.key + '.', now: 'Does ' + row.key + '.' }])) },
+      { writes: 'done', lines: [said('Does b.', 'j0'), said('Does y.')] });
+    openRow(ctx, 'cheaper');
+    const note = () => ctx.panel.querySelector('.bn-wt-note'), inside = unfold(ctx, 'More about this change');
     // All of them, with nothing to press for the rest. One with no sentence yet comes last, and says so.
-    assert.deepEqual(list().filter(([name]) => name !== 'Job 1'), [
-      ['Job 0', [...many.map(({ key }) => `Did Did ${key}.Now Does ${key}.`), 'New Sends a letter', 'Now Helps out.', ' cheaper is changing this step: “Counts the seats”.']],
-      ['Job 2', ['Now Does e.']], ['Not on the map yet', ['Does y.']]]);
-    assert.doesNotMatch(text(note()), /Reads two lines|Counts lines/, 'one that only supports another change stays out');
-    assert.deepEqual(list().find(([name]) => name === 'Job 1'), ['Job 1', []]);
-    assert.match(text(note()), /Job 1Only how it works inside changes here\./);
-    assert.ok(!note().querySelectorAll('button').some(node => node.dataset.bins === 'worktreeMore'));
+    assert.deepEqual(inside.querySelectorAll('.bn-wt-fact').map(text), [...many.map(({ key }) => `Changed Does ${key}.Did Did ${key}.`), 'New Sends a letter', 'Changed Helps out.', 'Changing “Counts the seats”']);
+    assert.doesNotMatch(text(note()), /Reads two lines|Names a type/);
     // Only a step the map has can be pressed.
-    assert.deepEqual(note().querySelectorAll('li').filter(node => !node.querySelector('button')).map(text), ['Now Helps out.', 'Does y.']);
+    assert.deepEqual(inside.querySelectorAll('.bn-wt-fact').filter(node => !node.querySelector('button')).map(text), ['Changed Helps out.']);
     // The card is drawn anew while you read: you stay where you were.
     note().scrollTop = 120;
     ctx.view.receive(talked([message(1, 'said', 'codex', 'Codex', 'Done.')], { name: 'cheaper' }));
     assert.equal(note().scrollTop, 120);
     plainWords(ctx, 'the list');
+    ctx.say('cheaper', [at('inside', 'j0')], { inside: { was: 'Reads one line.', now: 'Reads two lines.', inner: true } }, { writes: 'done', lines: [] });
+    assert.equal(text(unfold(ctx, 'More about this change')), 'Only how it works inside changes here.');
+  } finally { ctx.done(); }
+});
+
+test('who is working: an open card reads its steps ahead, one after the other and with nothing asked of a model; a press then needs no answer', async () => {
+  const ctx = await worktreeMap(features(), deepMap());
+  try {
+    const { files, stages } = { files: ['train.py', 'model.py'], stages: ctx.rows };
+    const rows = stages.j0s0.filter(row => /^Step/.test(row.what)).slice(0, 3).map(row => ({ ...PRICE, position: row.position, key: row.symbol, file: files[row.f], symbol: row.symbol, line: row.line_start, stage: 'j0s0' }));
+    ctx.view.receive({ type: 'map/logic', req: lastPost(ctx, 'map/logic').req, parts: {}, stages: {}, steps: { [rows[1].file + '#' + rows[1].symbol]: { ai: 0, ml: 0, rules: 2 } }, total: {} });
+    const before = ctx.posts.length, asked = type => ctx.posts.slice(before).filter(post => post.type === type);
+    ctx.say('cheaper', rows, {}, { writes: 'done', lines: [] });
+    assert.ok(!asked('map/step').length, 'not before the card is open');
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    const payload = post => ({ type: 'map/step', req: post.req, rev: 1, part: post.part, stage: post.stage, position: post.position, file: files[stages.j0s0[post.position].f], symbol: stages.j0s0[post.position].symbol, details: [], calls: [], callers: [], sections: [], logic: { helpers: [], settings: [], rules: [], outcomes: [] } });
+    const how = post => ({ type: 'map/process', req: post.req, rev: 1, process: { key: post.file + '#' + post.symbol, symbol: post.symbol, file: post.file, line: post.line, end: post.line + 4, what: 'Works out the price', part: 'j0', partName: 'Job 0', counts: { ai: 0, ml: 0, rules: 1, models: [] }, size: 1, callers: [], programs: [], steps: [{ kind: 'rule', rule: 'choice', file: post.file, line: post.line, end: post.line, text: 'x', cases: [{ when: 'plan is "free"', outcome: '"short"' }, { when: 'otherwise', outcome: '"long"' }] }] } });
+    // Answer each as it comes; never two under way.
+    for (let turn = 0, done = 0; turn < 12; turn++) {
+      const open = ctx.posts.slice(before).filter(post => post.ahead).slice(done);
+      assert.ok(open.length <= 1, 'one at a time');
+      for (const post of open) {
+        done++;
+        if (post.type === 'map/step') ctx.view.receive(payload(post));
+        else if (post.type === 'map/process') ctx.view.receive(how(post));
+        else if (post.type === 'map/system') ctx.view.receive({ type: 'map/system', req: post.req, rev: 1, part: 'j0', stages: [{ id: 'j0s0', name: 'Stage 0' }, { id: 'j0s1', name: 'Stage 1' }, { id: 'j0s2', name: 'Stage 2' }] });
+      }
+      await sleep(2);
+    }
+    assert.deepEqual(asked('map/step').map(post => [post.position, post.ahead]), rows.map(row => [row.position, true]));
+    assert.equal(asked('map/process').filter(post => post.ahead).length, 1, 'only for one with something to follow');
+    assert.ok(!asked('map/processStory').length && !asked('map/plain').length && !asked('map/describeStep').length, 'no model is asked');
+    assert.deepEqual(ctx.probe().path, [], 'the map stays where it is');
+    // The press: there at once, both of them, with the map drawn once.
+    unfold(ctx, 'More about this change');
+    const draws = ctx.probe().draws, posts = ctx.posts.length;
+    press(ctx, 'worktreeStep', node => node.dataset.symbol === rows[1].symbol);
+    assert.equal(ctx.probe().path.length, 3);
+    assert.ok(ctx.root.querySelector('.bn-behavior') || !/Loading step details/.test(text(ctx.root)));
+    assert.equal(ctx.root.querySelectorAll('.bn-ch-label').length, 1);
+    assert.equal(ctx.probe().draws, draws + 1);
+    assert.ok(!ctx.posts.slice(posts).some(post => post.type === 'map/step'));
+    // The host still says what the code is now; the same again changes nothing.
+    const again = ctx.posts.slice(posts).find(post => post.type === 'map/process'), chart = ctx.root.querySelector('.bn-ch');
+    assert.ok(!again.ahead);
+    ctx.view.receive(how(again));
+    assert.ok(chart === ctx.root.querySelector('.bn-ch'), 'not drawn again');
+    // The map was written again and that place is another step's: what was kept for it is not shown.
+    ctx.view.receive({ type: 'map/steps', req: 0, part: 'j0', rev: 2, files, stages: { ...stages, j0s0: stages.j0s0.map(row => (row.position === rows[1].position ? { ...row, symbol: 'another' } : row)) } });
+    press(ctx, 'worktreeClose', node => node.className.includes('bn-wt-back'));
+    await sleep(5);
+    await ctx.probe().enter('job:j0', { animate: false }); await ctx.probe().enter('stage:j0s0', { animate: false });
+    await ctx.probe().enter(ctx.probe().frame.layout.kids.find(kid => kid.item.symbol === 'another').item.key, { animate: false });
+    assert.match(text(ctx.root), /Loading step details/);
   } finally { ctx.done(); }
 });
 
@@ -4196,6 +4862,8 @@ test('who is working: a step in the card opens that step on the map, with how it
     ctx.say('cheaper', [row, { ...row, key: 'gone', symbol: 'no_longer_there' }], { k: { was: 'A year gets 10% off.', now: 'A year gets 20% off.' }, gone: { now: 'Is gone.' } }, { writes: 'done', lines: [] });
     press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
     const at = () => ctx.probe().path, how = ctx.root.querySelector('.bn-ai-panel');
+    press(ctx, 'worktreePart', node => node.dataset.part === 'j0');
+    unfold(ctx, 'More about this change');
     press(ctx, 'worktreePlace', node => node.dataset.part === 'j0');
     await until(() => at().join() === 'job:j0');
     // No AI, model or rule in it to follow: its own page is how it works.
@@ -4204,6 +4872,9 @@ test('who is working: a step in the card opens that step on the map, with how it
     await until(() => at().join() === ['job:j0', 'stage:j0s0', item.key].join());
     await sleep(20);
     assert.ok(!lastPost(ctx, 'map/process'));
+    // The step that is open is the one marked in the card.
+    const marked = () => ctx.panel.querySelectorAll('button').filter(node => node.attributes['aria-current'] === 'true' && node.className.includes('here')).map(node => node.dataset.symbol);
+    assert.deepEqual(marked(), [item.symbol]);
     // With something to follow, that opens beside the map, over the card.
     ctx.view.receive({ type: 'map/logic', req: lastPost(ctx, 'map/logic').req, parts: {}, stages: {}, steps: { [item.file + '#' + item.symbol]: { ai: 0, ml: 0, rules: 2 } }, total: {} });
     step();
@@ -4220,10 +4891,12 @@ test('who is working: a step in the card opens that step on the map, with how it
     assert.deepEqual([how.hidden, ctx.panel.hidden], [true, true]);
     // A step the map no longer has: its stage, and nothing opens over the card.
     press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    unfold(ctx, 'More about this change');
     press(ctx, 'worktreeStep', node => node.dataset.symbol === 'no_longer_there');
     await until(() => at().join() === 'job:j0,stage:j0s0');
     await sleep(20);
     assert.equal(how.hidden, true);
+    assert.ok(!marked().includes(item.symbol), 'the map has left that one');
     // Nothing is sent to an agent or written: it only asks the map.
     assert.ok(!ctx.posts.some(post => /describeStep|agentView\/send|orca/i.test(post.type)));
     plainWords(ctx, 'a step opened');
@@ -4240,7 +4913,7 @@ test('who is working: opening a feature takes the map out of the step it was in;
     const row = name => press(ctx, 'worktreeOpen', node => node.className.includes('bn-wt-feature') && node.dataset.name === name);
     row('cheaper');
     assert.equal(at(), 0, 'from inside a part: the project');
-    const step = async () => { press(ctx, 'worktreeStep'); await until(() => at() === 3); await sleep(20); };
+    const step = async () => { unfold(ctx, 'More about this change'); press(ctx, 'worktreeStep'); await until(() => at() === 3); await sleep(20); };
     await step();
     row('students');
     assert.deepEqual([at(), text(ctx.bar), ctx.bins().some(node => node.dataset.bin === 'job:j0')], [0, 'Showing studentsThe project', true]);
@@ -4273,6 +4946,330 @@ test('who is working: opening a feature takes the map out of the step it was in;
   } finally { ctx.done(); }
 });
 
+// The keyboard, as in a page: what has it, and what is inside what. The stand-in DOM has neither.
+function withKeyboard(ctx) {
+  const { FakeElement } = require('./helpers/fake-dom'), { focus, contains } = FakeElement.prototype, doc = ctx.shell?.ownerDocument || global.document || {};
+  FakeElement.prototype.focus = function () { doc.activeElement = this; };
+  FakeElement.prototype.contains = function (node) { for (let at = node; at; at = at.parentNode) if (at === this) return true; return false; };
+  const done = ctx.done;
+  // A key goes to what has the keyboard, then up, until someone takes it.
+  const key = name => { let taken = false; const target = doc.activeElement; for (let at = target; at && !taken; at = at.parentNode) for (const handler of at.listeners?.keydown || []) handler({ key: name, target, preventDefault() {}, stopPropagation() { taken = true; } }); };
+  return { ...ctx, key, on: () => doc.activeElement, done() { Object.assign(FakeElement.prototype, { focus, contains }); delete doc.activeElement; done(); } };
+}
+const AGENTS = [
+  { id: 's1', agent: 'claude', state: 'working', place: 'cheaper', chat: true, on: 'cheaper', title: 'Winter prices' },
+  { id: 's2', agent: 'codex', state: 'done', place: 'students', chat: true, on: 'students' },
+  { id: 's3', agent: 'claude', state: 'waiting', place: 'shop', chat: true },
+  { id: 's4', agent: 'claude', state: 'done', place: 'shop', chat: false },
+];
+const agentsCome = (ctx, agents = AGENTS, status = 'read') => ctx.view.receive({ type: 'map/worktreeAgents', status, ...(agents ? { agents } : {}), req: lastPost(ctx, 'map/worktreeAgents').req });
+const sendSays = (ctx, status, more = {}) => ctx.view.receive({ type: 'map/worktreeSend', status, ...more, req: lastPost(ctx, 'map/worktreeSend').req });
+const openSend = box => box.querySelectorAll('.bn-wt-send').find(node => node.className.includes('open'));
+const picked = box => box.querySelectorAll('.bn-wt-agent').filter(node => node.attributes['aria-checked'] === 'true').map(node => node.dataset.id);
+
+test('sending to an agent: from the gecko, a list to choose from and a message to change; sent once pressed, and said where it was', async () => {
+  const ctx = withKeyboard(await worktreeMap());
+  try {
+    await meets(ctx, [meeting(RECEIPT_WRONG)]);
+    assert.ok(!ctx.posts.some(post => /worktree(Agents|Send)/.test(post.type)), 'nobody is looked for before a press');
+    const button = press(ctx, 'worktreeSendTo', node => node.dataset.where === 'talk');
+    assert.deepEqual([text(button), button.attributes['aria-expanded'], button.attributes['aria-haspopup']], ['Send to agent', 'false', 'dialog']);
+    // Finding them holds nothing up: the message is there already.
+    const asked = lastPost(ctx, 'map/worktreeAgents'), FIRST = 'The receipt is wrong. A $5 order would print as $500.';
+    assert.deepEqual([asked.names, asked.first], [['cheaper', 'students'], FIRST]);
+    const open = () => openSend(ctx.talk), area = () => open().querySelector('.bn-wt-note-text');
+    assert.deepEqual([open().attributes.role, open().attributes['aria-label'], text(open().querySelector('.bn-wt-quiet'))], ['dialog', 'Send to an agent in Orca', 'Finding agents in Orca…']);
+    assert.equal(area().value, FIRST + '\nThe two jobs are cheaper and students.\n\nLook at both sides and tell me, in ordinary words, what is wrong if anything is, and what you would do about it. Do not change anything until I agree.');
+    assert.ok(ctx.on() === open());
+    agentsCome(ctx);
+    // Whose work it is about is chosen, and has the keyboard; one in a terminal is there, and cannot be.
+    assert.deepEqual(open().querySelectorAll('.bn-wt-agent').map(node => [text(node), node.attributes.role, node.attributes['aria-checked'], node.attributes.tabindex, node.attributes['aria-disabled'] || '']), [
+      ['Claude · cheaperWinter pricesworking', 'radio', 'true', '0', ''], ['Codex · studentsdone', 'radio', 'false', '-1', ''], ['Claude · shopwaiting', 'radio', 'false', '-1', ''],
+      ['Claude · shopIn a terminal: Yamori does not write theredone', 'radio', 'false', '-1', 'true']]);
+    assert.equal(ctx.on().dataset.id, 's1');
+    ctx.key('ArrowDown');
+    assert.deepEqual([picked(ctx.talk), ctx.on().dataset.id], [['s2'], 's2']);
+    ctx.key('End');
+    assert.deepEqual(picked(ctx.talk), ['s3'], 'the arrows pass the one that cannot be written to');
+    press(ctx, 'worktreePick', node => node.dataset.id === 's4');
+    assert.deepEqual(picked(ctx.talk), ['s3']);
+    ctx.key('Home'); ctx.key('ArrowUp'); ctx.key('ArrowUp');
+    assert.deepEqual(picked(ctx.talk), ['s2']);
+    // The person's own words are what is sent; what goes on meanwhile takes neither them nor the keyboard.
+    const mine = area();
+    mine.focus(); mine.value = 'Is the receipt wrong?'; mine.dispatch('input');
+    await meets(ctx, [meeting(RECEIPT_WRONG)]);
+    assert.deepEqual([area() === mine, ctx.on() === mine, mine.value, picked(ctx.talk)], [true, true, 'Is the receipt wrong?', ['s2']]);
+    press(ctx, 'worktreeSend');
+    const { names, first, note, agent } = lastPost(ctx, 'map/worktreeSend');
+    assert.deepEqual({ names, first, note, agent }, { names: ['cheaper', 'students'], first: FIRST, note: 'Is the receipt wrong?', agent: 's2' });
+    const main = () => open().querySelectorAll('button').find(node => node.dataset.bins === 'worktreeSend');
+    assert.deepEqual([text(main()), main().disabled], ['Sending…', true]);
+    press(ctx, 'worktreeSend');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/worktreeSend').length, 1, 'pressed again on its way: once');
+    sendSays(ctx, 'sent');
+    assert.ok(!open());
+    assert.equal(text(ctx.talk.querySelector('.bn-wt-send')), 'Sent to Codex · students×Send to another agent');
+    assert.equal(text(ctx.on()), 'Send to another agent', 'the keyboard is back where it was opened');
+    press(ctx, 'worktreeSendSeen');
+    assert.equal(text(ctx.talk.querySelector('.bn-wt-send')), 'Send to agent');
+  } finally { ctx.done(); }
+});
+
+test('sending to an agent: nobody open, a refusal, and one nobody knows of; the message is never lost, and Escape goes back', async () => {
+  const ctx = withKeyboard(await worktreeMap());
+  try {
+    await meets(ctx, [meeting()]);
+    press(ctx, 'worktreeOpen', node => node.className.includes('bn-wt-feature') && node.dataset.name === 'students');
+    const start = () => { unfold(ctx, 'Where it meets cheaper'); press(ctx, 'worktreeSendTo', node => node.dataset.where === 'card' && node.dataset.key.includes('One job')); };
+    start();
+    const open = () => openSend(ctx.panel), area = () => open().querySelector('.bn-wt-note-text'), said = () => text(open().querySelector('.bn-wt-sendsaid'));
+    assert.match(area().value, /The two jobs are students and cheaper\.\n/);
+    agentsCome(ctx, [], 'none');
+    assert.equal(text(open().querySelector('.bn-wt-quiet')), 'No active Orca agents found.');
+    assert.deepEqual(open().querySelectorAll('button').map(text), ['Cancel', 'Copy message']);
+    press(ctx, 'worktreeSendCopy');
+    assert.equal(lastPost(ctx, 'agentView/copy').text, area().value);
+    assert.equal(text(ctx.root.querySelector('.bn-wt-sendend')), 'CancelCopied');
+    // Escape puts the choice away and nothing else, and the keyboard is on what opened it.
+    area().focus(); area().value += ' Soon.'; area().dispatch('input');
+    ctx.key('Escape');
+    assert.deepEqual([!!open(), ctx.panel.hidden, ctx.on().dataset.bins], [false, false, 'worktreeSendTo']);
+    start();
+    assert.match(area().value, / Soon\.$/, 'what was written is still there');
+    agentsCome(ctx);
+    assert.deepEqual(picked(ctx.panel), ['s2'], 'from the card of students: its own agent');
+    press(ctx, 'worktreeSend');
+    sendSays(ctx, 'failed');
+    assert.deepEqual([said(), / Soon\.$/.test(area().value), area().readOnly], ['Could not send: Codex · students did not take it.', true, false]);
+    assert.equal(open().querySelector('.bn-wt-sendsaid').attributes.role, 'alert');
+    press(ctx, 'worktreeSend');
+    sendSays(ctx, 'unsure', { again: true });
+    assert.equal(said(), 'Orca did not say whether Codex · students got it. Asking again never sends it twice.');
+    assert.match(text(open()), /Ask again$/);
+    press(ctx, 'worktreeSend');
+    sendSays(ctx, 'gone');
+    assert.equal(said(), 'Could not send: Codex · students is not open any more.');
+    assert.deepEqual([picked(ctx.panel), open().querySelectorAll('.bn-wt-agent').length], [['s1'], 3]);
+    area().value = '  ';
+    press(ctx, 'worktreeSend');
+    assert.equal(said(), 'Could not send: the message is empty.');
+    assert.equal(ctx.posts.filter(post => post.type === 'map/worktreeSend').length, 3);
+    // What it is about changes while it is written: it stays, with its words and the keyboard.
+    area().value = 'My own words.'; area().dispatch('input'); area().focus();
+    const mine = area();
+    await meets(ctx, []);
+    assert.deepEqual([area() === mine, ctx.on() === mine, mine.value], [true, true, 'My own words.']);
+    press(ctx, 'worktreeSend');
+    sendSays(ctx, 'sent');
+    assert.deepEqual([!!open(), text(ctx.panel.querySelector('.bn-wt-sent'))], [false, 'Sent to Claude · cheaper×'], 'and it is still said that it was sent');
+    press(ctx, 'worktreeSendSeen');
+    assert.equal(ctx.panel.querySelector('.bn-wt-sent'), null);
+    await meets(ctx, [meeting()]);
+    unfold(ctx, 'Where it meets cheaper');
+    press(ctx, 'worktreeSendTo', node => node.dataset.where === 'card');
+    press(ctx, 'worktreeSendClose');
+    assert.ok(!open());
+    plainWords(ctx, 'the choice of an agent');
+  } finally { ctx.done(); }
+});
+
+test('two jobs git cannot join: the button to send it is in the gecko’s words, before any job is pressed and with one shown, in no fold; pressing it sends nothing', async () => {
+  const CLASH = { clean: false, clash: { how: 'lines', at: [{ part: 'j1', stage: 'j1s1', how: 'lines' }], next: { state: 'you' } } };
+  // Git alone knows it first: said, marked and sendable before the two are compared.
+  const early = merging(false);
+  early.merges[0].at = [PLACE0];
+  const ctx = withKeyboard(await worktreeMap(features(early, true)));
+  try {
+    const buttons = () => ctx.shell.querySelectorAll('button').filter(node => node.dataset.bins === 'worktreeSendTo'), where = () => buttons().map(node => [text(node), node.dataset.where, node.className]);
+    const ONE = [['Send to agent', 'talk', 'bn-btn sm bn-wt-sendbtn']];
+    assert.deepEqual([where(), clashes(ctx)], [ONE, 'j0']);
+    assert.equal(told(ctx.talk), '× cheaper and students changed the same lines. Git cannot join them.Yamori is still comparing the two.');
+    await meets(ctx, [meeting()], CLASH);
+    assert.deepEqual(where(), ONE);
+    press(ctx, 'worktreeSendTo');
+    const open = () => openSend(ctx.talk), area = () => open().querySelector('.bn-wt-note-text');
+    assert.match(area().value, /^cheaper and students changed the same lines, and git cannot join them by itself\.\n\nLook at both sides/);
+    agentsCome(ctx);
+    assert.deepEqual([picked(ctx.talk), ctx.posts.some(post => post.type === 'map/worktreeSend')], [['s1'], false]);
+    ctx.key('Escape');
+    assert.deepEqual([!!open(), ctx.on().dataset.bins], [false, 'worktreeSendTo']);
+    // With a job shown: the same button, once, and none in the fold of the clash.
+    openRow(ctx, 'students');
+    unfold(ctx, 'The clash with cheaper');
+    assert.deepEqual(where(), ONE);
+    press(ctx, 'worktreeSendTo');
+    agentsCome(ctx);
+    assert.deepEqual(picked(ctx.talk), ['s2'], 'from students: its own agent');
+    // The clash goes away while the message is written: the message stays.
+    area().focus(); area().value = 'My own words.'; area().dispatch('input');
+    const mine = area();
+    await meets(ctx, []);
+    assert.deepEqual([area() === mine, ctx.on() === mine, mine.value], [true, true, 'My own words.']);
+    assert.match(text(ctx.talk), /^×This has changed since you opened it\./);
+    press(ctx, 'worktreeHush');
+    assert.deepEqual([told(ctx.talk), buttons().length], ['×students is changing 2 parts.', 0]);
+    // The gecko put away on a job: the button is with what is known of the clash.
+    await meets(ctx, [meeting()], CLASH);
+    press(ctx, 'worktreeHush');
+    unfold(ctx, 'The clash with cheaper');
+    assert.deepEqual([ctx.talk.hidden, buttons().map(node => node.dataset.where)], [true, ['card']]);
+    assert.ok(!ctx.posts.some(post => post.type === 'map/worktreeSend'), 'nothing was sent');
+  } finally { ctx.done(); }
+});
+
+test('three jobs that clash: one is told of at a time, with the way to the next; put away, the next is told of', async () => {
+  const third = worktree('winter', { who: { agent: 'claude', state: 'working' }, files: ['j2.py'], places: [{ file: 'j2.py', at: [{ part: 'j2', stage: 'j2s0' }] }] });
+  const pair = (one, other, part) => ({ worktrees: [one, other], clean: false, files: ['x'], how: 'lines', at: [{ part, stage: part + 's0' }] });
+  const ctx = await worktreeMap(features({ worktrees: [...features().worktrees, third], merges: [pair('cheaper', 'students', 'j0'), pair('students', 'winter', 'j2')] }));
+  try {
+    const now = () => [told(ctx.talk).match(/× (.*?) changed/)[1], clashes(ctx)];
+    assert.deepEqual(now(), ['cheaper and students', 'j0']);
+    press(ctx, 'worktreeNext');
+    assert.deepEqual(now(), ['students and winter', 'j2']);
+    press(ctx, 'worktreeNext');
+    assert.deepEqual(now(), ['cheaper and students', 'j0']);
+    press(ctx, 'worktreeHush');
+    assert.deepEqual(now(), ['students and winter', 'j2']);
+    assert.ok(!ctx.talk.querySelectorAll('button').some(node => node.dataset.bins === 'worktreeNext'));
+    press(ctx, 'worktreeHush');
+    assert.deepEqual([ctx.talk.hidden, clashes(ctx)], [true, '']);
+  } finally { ctx.done(); }
+});
+
+test('before it is joined: folded on a job’s card, each thing to look at with what it means and what to do; one button hands it to an agent', async () => {
+  const at = (n, over = {}) => ({ ...features({ tag: 'p' + n, worktrees: [{ ...features().worktrees[0], files: ['src/billing/total.py', 'web/page.css'], changed: 2, ...over }, { ...features().worktrees[1], who: { agent: 'codex', state: 'done' } }] }) });
+  const ctx = withKeyboard(await worktreeMap(at(1)));
+  try {
+    const JOIN = 'Before it is joined', checks = () => unfold(ctx, JOIN).querySelectorAll('.bn-wt-checks').flatMap(node => node.children.map(text)), tell = (n, over) => ctx.view.receive({ ...at(n, over), req: lastPost(ctx, 'map/worktrees').req });
+    const button = () => unfold(ctx, JOIN).querySelectorAll('button').find(node => node.dataset.bins === 'worktreeSendTo'), message = () => openSend(ctx.panel).querySelector('.bn-wt-note-text').value;
+    ctx.say('cheaper', [PRICE], { 'j0.py#price': { now: 'A year gets 20% off.' } }, { writes: 'done', lines: [{ text: 'A year costs less.' }] }, STORY);
+    openRow(ctx, 'cheaper');
+    assert.doesNotMatch(told(ctx.panel), /wrong amount|agent/, 'put away until it is asked for');
+    assert.deepEqual(checks(), ['Changes payments & billing. A mistake here can charge people the wrong amount.Try a payment, one that is refused and a refund before merging.']);
+    // Something to check: it is only looked at.
+    assert.equal(text(button()), 'Check with agent');
+    press(ctx, 'worktreeSendTo', node => node === button());
+    const { names, first } = lastPost(ctx, 'map/worktreeAgents');
+    assert.deepEqual([names, first], [['cheaper'], undefined]);
+    assert.match(message(), /^Please check this before cheaper is merged\..*Try a payment.*Only look: do not change anything until I agree\./s);
+    ctx.key('Escape');
+    // Something to fix: the clash first, in git's own answer.
+    tell(2, { tests: { state: 'failed', at: 1, passed: 10, failed: 2 }, lands: { base: 'main', behind: 2, clean: false, files: ['src/billing/total.py'], how: 'lines' } });
+    const [clash, tests, pay] = checks();
+    assert.match(clash, /^Git clash with main\. Main and cheaper changed the same lines, so git can’t merge them by itself\.The two have to be put together before it can be joined\.$/, 'and it sends nobody to find an agent');
+    assert.match(tests, /^Its last test run failed\. 2 of 12 tests did not pass\./);
+    assert.match(pay, /^Changes payments & billing\./);
+    assert.equal(text(button()), 'Fix with agent');
+    press(ctx, 'worktreeSendTo', node => node === button());
+    assert.match(message(), /^Please sort this out before cheaper is merged\..*Bring the newest main into cheaper.*Find out why the tests fail.*Try a payment.*Do not merge or push\./s);
+    ctx.key('Escape');
+    // Nothing is known to look at: nothing is said, and only the order is left to press.
+    tell(3, { files: ['web/page.css'], tests: { state: 'passed', at: 1, passed: 12 } });
+    ctx.view.receive({ type: 'map/worktreeMeets', status: 'read', tag: 'm1', pairs: [], req: lastPost(ctx, 'map/worktreeMeets').req });
+    assert.equal(text(unfold(ctx, JOIN)), 'Which could go first');
+    assert.doesNotMatch(text(ctx.panel), /Risk|Proof|Unverified|\.py|\.css|total/);
+    plainWords(ctx, 'before it is joined');
+  } finally { ctx.done(); }
+});
+
+test('what an agent decided on its own is on its feature’s card: one short line each, the rest a press away; it waits for you in the landing order', async () => {
+  const ctx = withKeyboard(await worktreeMap(features({ worktrees: features().worktrees.map(item => ({ ...item, who: { ...item.who, state: 'done' } })) })));
+  try {
+    const problem = (id, over) => ({ id, kind: 'assumed', sessionId: 'c1', agent: 'codex', ts: Date.now(), sentence: id, ...over });
+    const LONG = 'In the student chat you can type a reply to the agent; it is delivered to the open chat exactly as typed, once for each press, and Enter sends it.';
+    ctx.view.receive({ type: 'map/agentView', agentView: { from: Date.now() - 3600_000, to: Date.now(), sessions: [{ id: 'c1', agent: 'codex', title: 'Student price', startedAt: Date.now() - 3600_000, lastEventAt: Date.now() - 1000, state: 'done' }], moves: {}, changed: [], sentences: [], accepted: { sessions: {}, sentences: [] }, places: {}, problems: [
+      problem('It took a student for anyone with a school address in src/x.py.'), problem('long', { facts: { behaviour: LONG, asked: 'You asked for a way to answer.' } }), problem('Third.'), problem('Fourth.'), problem('Sent back.', { sentLine: 'Sent to Codex.' }), problem('Not its own.', { sessionId: 'z' }), problem('Slow.', { kind: 'slow' })] } });
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
+    unfold(ctx, 'More about this change');
+    const own = () => ctx.panel.querySelector('.bn-wt-decided'), rows = () => own().querySelectorAll('li').map(text);
+    assert.equal(text(own().querySelector('h4')), 'Decided on its own');
+    assert.deepEqual(rows(), ['It took a student for anyone with a school address in a file.', 'In the student chat you can type a reply to the agent…More', 'Third.'], 'short, and no button where there is no more');
+    assert.doesNotMatch(text(own()), /x\.py|Not its own|Slow/);
+    const open = words => press(ctx, 'worktreeUnfold', node => text(node) === words && (node.focus(), true));
+    open('More');
+    assert.equal(rows()[1], LONG + 'You asked for a way to answer.Less');
+    assert.deepEqual([text(ctx.on()), ctx.on().attributes['aria-expanded']], ['Less', 'true'], 'the keyboard stays on it');
+    open('Less');
+    assert.match(rows()[1], /agent…More$/);
+    open('Show 1 more');
+    assert.deepEqual([rows().length, rows()[3], text(ctx.on())], [4, 'Fourth.', 'Show fewer']);
+    press(ctx, 'worktreeSendTo', node => text(node) === 'Ask agent about these');
+    assert.match(openSend(ctx.panel).querySelector('.bn-wt-note-text').value, /^You decided these by yourself in students:\n- It took a student.*exactly as typed.*- Fourth\.\n\nTell me .* why, for each,.* Do not change anything until I agree\.$/s);
+    ctx.key('Escape');
+    unfold(ctx, 'Before it is joined');
+    press(ctx, 'worktreeOrder');
+    assert.match(text(ctx.root.querySelector('.bn-wt-order')), /Needs a decision\d+studentsIts agent decided 4 things on its own/);
+  } finally { ctx.done(); }
+});
+
+test('the landing order: a press away on a job’s card and not on the first look; three groups; a row opens the job, and one that waits can be sent to an agent', async () => {
+  const who = state => ({ agent: 'claude', state });
+  const list = [worktree('main', { main: true, who: who('working'), files: ['a.py'] }), worktree('waits', { who: who('waiting') }), worktree('red', { who: who('failed') }), worktree('zebra', { who: who('done') }), worktree('apple', { who: who('done') }), worktree('empty', { who: who('done'), changed: 0 })];
+  const ctx = withKeyboard(await worktreeMap(features({ worktrees: list })));
+  try {
+    const button = ctx.root.querySelector('.bn-wt-land'), order = ctx.root.querySelector('.bn-wt-order');
+    assert.deepEqual([button.hidden, order.hidden], [true, true]);
+    const start = () => { if (!foldOf(ctx, 'Before it is joined')) openRow(ctx, 'waits'); unfold(ctx, 'Before it is joined'); press(ctx, 'worktreeOrder', node => text(node) === 'Which could go first'); };
+    start();
+    assert.deepEqual([button.hidden, order.hidden, text(button)], [false, false, 'Land order2 checking1 review1 blocked'], 'not called ready before they were compared');
+    ctx.view.receive({ type: 'map/worktreeMeets', status: 'read', tag: 'm1', pairs: [], req: lastPost(ctx, 'map/worktreeMeets').req });
+    assert.deepEqual([text(button), button.attributes['aria-label']], ['Land order2 ready1 review1 blocked', 'Land order, 2 ready, 1 review, 1 blocked']);
+    assert.deepEqual([button.attributes['aria-expanded'], order.attributes.role, text(ctx.on())], ['true', 'dialog', 'Landing order']);
+    const groups = () => order.querySelectorAll('section').map(node => [text(node.querySelector('h4')), node.querySelectorAll('.bn-wt-landing').map(row => [text(row.querySelector('.n')), text(row.querySelector('b')), text(row.querySelector('.why'))].join(' | '))]);
+    assert.deepEqual(groups(), [['Ready to land', ['1 | apple | No clashes or open meetings', '2 | zebra | No clashes or open meetings']], ['Needs a decision', ['3 | waits | Waiting for you']], ['Blocked', ['4 | red | Tests failed']]]);
+    assert.match(text(order), /Order is a suggestion based on current clashes and checks\.$/);
+    assert.equal(order.querySelectorAll('button').filter(node => node.dataset.bins === 'worktreeSendTo').length, 2, 'one for each that waits');
+    press(ctx, 'worktreeSendTo', node => node.dataset.where === 'order' && node.dataset.key.startsWith('red'));
+    agentsCome(ctx);
+    assert.match(openSend(order).querySelector('.bn-wt-note-text').value, /^The last test run for red failed\./);
+    // Escape: first the choice, back to what opened it; then the list, and the line is as quiet as it was.
+    ctx.key('Escape');
+    assert.deepEqual([!!openSend(order), order.hidden, ctx.on().dataset.key], [false, false, 'red\nfailed']);
+    ctx.key('Escape');
+    assert.deepEqual([order.hidden, button.hidden, text(ctx.on())], [true, true, 'Which could go first']);
+    start();
+    press(ctx, 'worktreeLanding', node => node.dataset.name === 'zebra');
+    assert.deepEqual([order.hidden, text(ctx.bar)], [true, 'Showing zebraThe project']);
+    plainWords(ctx, 'the landing order');
+  } finally { ctx.done(); }
+});
+
+test('the line says what is wrong between jobs with a mark on each, and the gecko says it when one is pressed', async () => {
+  const ctx = withKeyboard(await worktreeMap());
+  try {
+    await meets(ctx, [meeting(RECEIPT_WRONG)], { clean: false, clash: { how: 'lines', at: [{ part: 'j1', stage: 'j1s1', how: 'lines' }] } });
+    const row = name => ctx.root.querySelectorAll('.bn-wt-feature').find(node => node.dataset.name === name);
+    assert.deepEqual(row('cheaper').querySelectorAll('.bn-wt-mark').map(node => node.className), ['bn-wt-mark bad', 'bn-wt-mark clash']);
+    assert.equal(row('cheaper').attributes['aria-label'], 'cheaper, Claude, still working, Wrong result with students, Clash with students');
+    ctx.say('students', [{ ...RECEIPT, added: true }, { ...RECEIPT, key: 'x', symbol: 'x' }], { 'j1.py#receipt': { now: 'Says who paid.' } }, { writes: 'done', lines: [] }, { ...STORY, about: 'what the receipt says' });
+    openRow(ctx, 'students');
+    // A wrong result and a clash are two things: one sentence each, once.
+    assert.equal(told(ctx.talk), '×students is changing what the receipt says. The receipt is wrong. A $5 order would print as $500. students and cheaper changed the same lines. Git cannot join them.Why?');
+    const facts = unfold(ctx, 'More about this change');
+    assert.deepEqual(facts.querySelectorAll('.bn-wt-fact').map(node => [node.className, text(node.querySelector('.bn-wt-pill'))]), [['bn-wt-fact new', 'New'], ['bn-wt-fact wait', 'Changing']]);
+    for (const node of ctx.panel.querySelectorAll('button')) assert.doesNotMatch([text(node), node.attributes.title, node.attributes['aria-label']].join(' '), /\.py/);
+  } finally { ctx.done(); }
+});
+
+test('who is working: the page of a step says that the feature shown changed it, and what it did before', async () => {
+  const ctx = await worktreeMap(features(), deepMap());
+  try {
+    ctx.say('cheaper', [{ ...PRICE, key: 'k', file: 'model.py', symbol: 'fn0_1' }], { k: { was: 'A year gets 10% off.', now: 'A year gets 20% off.' } }, { writes: 'done', lines: [] });
+    const go = async () => { await ctx.probe().enter('stage:j0s0', { animate: false }); await ctx.probe().enter('step:model.py#fn0_1', { animate: false }); };
+    const here = () => text(ctx.root.querySelector('.bn-sheet').querySelector('.bn-wt-here'));
+    await go();
+    assert.equal(here(), '', 'the project: nothing of any feature');
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    await until(() => !ctx.probe().path.length);
+    await ctx.probe().enter('job:j0', { animate: false });
+    await go();
+    assert.equal(here(), 'Changed in cheaperDid A year gets 10% off.');
+    unfold(ctx, 'More about this change');
+    assert.ok(ctx.panel.querySelectorAll('button').some(node => node.className.includes('here') && node.dataset.symbol === 'fn0_1'), 'and it is marked in the card');
+  } finally { ctx.done(); }
+});
+
 test('who is working: two tabs, one open at a time, each with the whole card under them', async () => {
   const ctx = await worktreeMap();
   try {
@@ -4285,7 +5282,7 @@ test('who is working: two tabs, one open at a time, each with the whole card und
     // The name, the tabs, the open one: the other is not in the card at all, so it takes no room.
     const boxes = () => ctx.panel.children.map(node => node.className.split(' ')[0]);
     assert.deepEqual(boxes(), ['bn-asset-head', 'bn-wt-tabs', 'bn-wt-body']);
-    assert.equal(text(shown()), 'Says one.Says two.Job 1Now Says who paid.');
+    assert.equal(told(shown()), NO_STORY + 'This happens in Job 1.More about this changeBefore it is joined');
     assert.equal(ctx.panel.querySelector('.bn-wt-thread'), null);
     press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
     assert.deepEqual([open(), boxes()], [['Chat'], ['bn-asset-head', 'bn-wt-tabs', 'bn-wt-body']]);
@@ -4311,7 +5308,7 @@ test('who is working: two tabs, one open at a time, each with the whole card und
     assert.ok(!/bn-wt-(note|thread|body)[^{]*\{[^}]*(max-height|display: none)/.test(css), 'neither is cut short');
     // Under the map in a narrow pane the card is taller than other panels. The rule asks about .st-bins, so
     // it has to stand on something inside it: on .st-bins itself it would never hold.
-    const narrow = /@container \(max-width: 760px\) \{ \.st-bins (\S+?):has\(\.bn-wt-panel\.chat[^{]*\{ --dock-rest: \.(\d+)/.exec(css);
+    const narrow = /@container \(max-width: 760px\) \{[^@]*?\.st-bins (\S+?):has\(\.bn-wt-panel\.chat[^{]*\{ --dock-rest: \.(\d+)/.exec(css);
     assert.ok(narrow && narrow[1] === '.bn-mapwrap' && Number('.' + narrow[2]) >= 0.6);
   } finally { ctx.done(); }
 });
@@ -4337,7 +5334,7 @@ test('who is working: a feature has its chat, asked for as it opens: who said wh
     const asked = lastPost(ctx, 'map/worktreeThread');
     assert.equal(asked.name, 'students', 'asked for at once, with nothing to press');
     press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
-    assert.equal(text(ctx.panel.querySelector('.bn-wt-body')), 'Reading the chat…' + FOOT);
+    assert.equal(text(ctx.panel.querySelector('.bn-wt-body')), 'Reading the chat…' + FOOT + 'Looking for its chat in Orca…');
     assert.ok(!ctx.panel.querySelectorAll('button').some(node => text(node) === 'Conversation'));
     const first = [message(1, 'asked', 'agent', 'Another agent', '# Student price\n\nGive them **15%** off.', { toName: 'Codex' }), message(2, 'said', 'codex', 'Codex', 'Looking at the price.'),
       message(3, 'said', 'codex', 'Codex', 'Students get 15% off.'), message(4, 'mail', 'codex', 'Codex', 'Should they keep the yearly discount?', { toName: 'Grok' })];
@@ -4367,8 +5364,8 @@ test('who is working: a feature has its chat, asked for as it opens: who said wh
     press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
     ctx.view.receive(talked(first));
     assert.equal(ctx.panel.querySelector('.bn-wt-thread'), null);
-    // Nothing on this screen tells an agent anything or writes a file: it only asks the map.
-    assert.deepEqual([...new Set(ctx.posts.map(post => post.type).filter(type => /worktree/i.test(type)))].sort(), ['map/worktreeChanges', 'map/worktreeThread', 'map/worktrees']);
+    // Nothing on this screen tells an agent anything or writes a file by itself: it only asks the map, and who is there to answer.
+    assert.deepEqual([...new Set(ctx.posts.map(post => post.type).filter(type => /worktree/i.test(type)))].sort(), ['map/worktreeAgents', 'map/worktreeChanges', 'map/worktreeMeets', 'map/worktreeThread', 'map/worktrees']);
   } finally { ctx.done(); }
 });
 
@@ -4378,8 +5375,6 @@ test('who is working: the messages only, at the newest unless you scrolled up; a
     ctx.say('students', [RECEIPT, HELPER],
       { 'j1.py#receipt': { now: 'Says who paid.' } }, { writes: 'done', lines: [{ text: 'A student is known by their mail.', off: true }] });
     press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
-    const note = () => text(ctx.panel.querySelector('.bn-wt-note'));
-    assert.equal(note(), 'A student is known by their mail.Job 1Now Says who paid.');
     press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
     const long = Array.from({ length: 20 }, (_, at) => 'Line ' + at).join('\n');
     const words = [message(1, 'asked', 'you', 'You', long), message(2, 'did', 'codex', 'Codex', 'Changed Job 0'), message(3, 'tests', 'codex', 'Codex', 'Ran the tests'), message(4, 'said', 'codex', 'Codex', 'Done.')];
@@ -4399,6 +5394,142 @@ test('who is working: the messages only, at the newest unless you scrolled up; a
     log().scrollTop = 0;
     ctx.view.receive(talked(words));
     assert.equal(log().scrollTop, log().scrollHeight);
+  } finally { ctx.done(); }
+});
+
+// --- Answering in the Chat tab (views/bins-reply.js) ---
+const HERE = { id: 's2', agent: 'codex', state: 'done', place: 'students', chat: true, on: 'students' };
+async function chatMap(agents = [HERE], status = 'read') {
+  const ctx = withKeyboard(await worktreeMap());
+  press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
+  press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
+  ctx.view.receive(talked([message(1, 'asked', 'you', 'You', 'Students pay less.'), message(2, 'said', 'codex', 'Codex', 'Done.')]));
+  const box = () => ctx.panel.querySelector('.bn-wt-reply'), area = () => ctx.panel.querySelector('.bn-wt-reply-text');
+  const button = () => box().querySelectorAll('button').find(node => node.dataset.bins === 'worktreeReply');
+  const type = words => { area().value = words; area().dispatch('input'); };
+  const enter = (over = {}) => { let kept = true; area().dispatch('keydown', { key: 'Enter', preventDefault() { kept = false; }, ...over }); return kept; };
+  const sends = () => ctx.posts.filter(post => post.type === 'map/worktreeSend');
+  if (agents) agentsCome(ctx, agents, status);
+  return { ...ctx, box, area, button, type, enter, sends, log: () => ctx.panel.querySelector('.bn-wt-thread') };
+}
+
+test('answering in the chat: the words go as typed to the agent whose chat is open there, once, and the chat is read again', async () => {
+  const ctx = await chatMap(undefined);
+  try {
+    assert.deepEqual(lastPost(ctx, 'map/worktreeAgents').names, ['students'], 'asked as the chat opens');
+    // Only one in this feature's folder: not one elsewhere, the first in the list or not.
+    agentsCome(ctx, [AGENTS[2], ...AGENTS.filter(one => one.id !== 's3')]);
+    assert.deepEqual([ctx.area().attributes['aria-label'], ctx.button().disabled, text(ctx.box())], ['Message to Codex', true, 'Send'], 'nothing to send yet');
+    assert.ok(ctx.box().parentNode === ctx.log().parentNode, 'under the messages, not in what scrolls');
+    ctx.enter();
+    ctx.type('  \n');
+    ctx.enter();
+    assert.equal(ctx.sends().length, 0, 'nothing to say is not sent');
+    // Shift+Enter is a new line, and Enter that ends a word being put together is not a send.
+    const words = '  Keep it at **15%**.\n--and say so ';
+    ctx.type(words);
+    assert.equal(ctx.button().disabled, false);
+    assert.deepEqual([ctx.enter({ shiftKey: true }), ctx.enter({ isComposing: true }), ctx.enter({ keyCode: 229 }), ctx.sends().length], [true, true, true, 0]);
+    ctx.area().focus();
+    const box = ctx.area();
+    assert.equal(ctx.enter(), false);
+    const { names, note, agent, reply } = lastPost(ctx, 'map/worktreeSend');
+    assert.deepEqual([names, note, agent, typeof reply], [['students'], words, 's2', 'string']);
+    assert.deepEqual([text(ctx.button()), ctx.button().disabled, ctx.area().readOnly, ctx.on() === box], ['Sending…', true, true, true]);
+    ctx.enter();
+    press(ctx, 'worktreeReply');
+    assert.equal(ctx.sends().length, 1, 'pressed again on its way: once');
+    // Sent: the box is empty, the keyboard still in it, the chat at its newest and read again.
+    ctx.log().scrollTop = 0;
+    const read = ctx.posts.filter(post => post.type === 'map/worktreeThread').length;
+    sendSays(ctx, 'sent');
+    assert.deepEqual([ctx.area() === box, box.value, box.readOnly, ctx.on() === box], [true, '', false, true]);
+    assert.match(text(ctx.box()), /Sent to Codex\. It shows here once Codex reads it\./);
+    assert.equal(ctx.log().scrollTop, ctx.log().scrollHeight);
+    assert.equal(ctx.posts.filter(post => post.type === 'map/worktreeThread').length, read + 1);
+    // There it is: nothing more to say of it.
+    ctx.view.receive(talked([message(1, 'said', 'codex', 'Codex', 'Done.'), message(2, 'asked', 'you', 'You', words, { at: Date.now() })]));
+    assert.equal(text(ctx.box()), 'Send');
+    // The same words again are another message.
+    ctx.type(words);
+    press(ctx, 'worktreeReply');
+    assert.equal(ctx.sends().length, 2);
+    assert.notEqual(lastPost(ctx, 'map/worktreeSend').reply, reply);
+  } finally { ctx.done(); }
+});
+
+test('answering in the chat: with nobody to write to, a line says why and there is nothing to type in', async () => {
+  const ctx = await chatMap([{ ...HERE, chat: false }]);
+  try {
+    const says = (agents, status) => { press(ctx, 'worktreeReplyLook'); assert.equal(text(ctx.box()), 'Looking for its chat in Orca…'); agentsCome(ctx, agents, status); assert.ok(!ctx.area()); assert.ok(!ctx.button()); return text(ctx.box()).replace(/ Look again$/, ''); };
+    assert.ok(!ctx.area());
+    assert.equal(text(ctx.box()), 'Codex is in a terminal, and Yamori does not write there. Answer it in Orca. Look again');
+    assert.equal(says([AGENTS[0], AGENTS[2]]), 'No agent’s chat is open here in Orca.', 'one elsewhere is not one here');
+    assert.equal(says(null, 'none'), 'Orca is not open, so there is no chat to answer in.');
+    assert.equal(says(null, 'missing'), 'Yamori could not ask Orca.');
+    assert.equal(says(null, 'untrusted'), 'This folder is not trusted, so nothing is sent from here.');
+    assert.equal(ctx.sends().length, 0);
+  } finally { ctx.done(); }
+});
+
+test('answering in the chat: when it could not be sent, or nobody knows, the words stay and the same message is sent again', async () => {
+  const ctx = await chatMap();
+  try {
+    const said = () => ctx.box().querySelectorAll('p').filter(node => node.attributes.role === 'alert').map(text).join();
+    ctx.type('Keep it.');
+    ctx.enter();
+    const { reply } = lastPost(ctx, 'map/worktreeSend');
+    sendSays(ctx, 'failed');
+    assert.deepEqual([said(), ctx.area().value, ctx.area().readOnly, text(ctx.button()), !!ctx.button().disabled], ['Could not send: Codex did not take it.', 'Keep it.', false, 'Send', false]);
+    ctx.enter();
+    assert.equal(lastPost(ctx, 'map/worktreeSend').reply, reply, 'the same message');
+    sendSays(ctx, 'unsure', { again: true });
+    assert.deepEqual([said(), text(ctx.button()), ctx.area().value], ['Orca did not say whether Codex got it. Asking again never sends it twice.', 'Ask again', 'Keep it.']);
+    // Another word, and what was said of the one before is gone.
+    ctx.type('Keep it, yes.');
+    assert.deepEqual([said(), text(ctx.button())], ['', 'Send']);
+    // Its chat was closed: the words are still there to take along, and cannot be sent.
+    ctx.enter();
+    sendSays(ctx, 'gone');
+    agentsCome(ctx, []);
+    assert.deepEqual([said(), ctx.area().value, ctx.button().disabled], ['Could not send: Codex’s chat is not open here any more.', 'Keep it, yes.', true]);
+    const count = ctx.sends().length;
+    ctx.enter();
+    assert.equal(ctx.sends().length, count);
+    // Another feature has its own; back here, the words are still there.
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'cheaper');
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
+    assert.ok(!ctx.area());
+    press(ctx, 'worktreeOpen', node => node.dataset.name === 'students');
+    press(ctx, 'worktreeTab', node => node.dataset.tab === 'chat');
+    agentsCome(ctx, [HERE]);
+    assert.deepEqual([ctx.area().value, !!ctx.button().disabled], ['Keep it, yes.', false]);
+  } finally { ctx.done(); }
+});
+
+test('answering in the chat: it stays with who it is being written to, says so when that changes, and is not redrawn in the middle of a letter', async () => {
+  const other = { ...HERE, id: 's9', agent: 'claude', title: 'Student mails' }, ctx = await chatMap([HERE, other]);
+  try {
+    const who = () => ctx.box().querySelector('.bn-wt-reply-to');
+    assert.deepEqual(who().querySelectorAll('option').map(text), ['Codex', 'Claude · Student mails']);
+    ctx.type('Keep it.');
+    ctx.area().focus();
+    // The other one did something: it is listed first now, and changes nothing here.
+    ctx.view.receive({ type: 'map/worktrees', same: true, req: lastPost(ctx, 'map/worktrees').req });
+    agentsCome(ctx, [other, HERE]);
+    assert.equal(ctx.area().attributes['aria-label'], 'Message to Codex');
+    assert.ok(ctx.on() === ctx.area());
+    const drawn = ctx.log();
+    ctx.area().dispatch('compositionstart');
+    ctx.view.receive(talked([message(3, 'said', 'codex', 'Codex', 'And the mails?')]));
+    assert.ok(ctx.log() === drawn, 'not while letters are put together');
+    ctx.area().dispatch('compositionend');
+    assert.match(text(ctx.log()), /And the mails\?/);
+    agentsCome(ctx, [other]);
+    assert.equal(ctx.area().value, 'Keep it.');
+    assert.match(text(ctx.box()), /Codex’s chat is closed\. This now goes to Claude · Student mails\./);
+    ctx.enter();
+    assert.equal(lastPost(ctx, 'map/worktreeSend').agent, 's9');
   } finally { ctx.done(); }
 });
 
@@ -4516,7 +5647,7 @@ test('who is working: search finds a feature by its name or what it was asked, a
     assert.match(text(ctx.panel), /^studentsCodex · tests failed/);
     // Its code could not be read: who, and where its files are.
     ctx.view.receive({ type: 'map/worktreeChanges', status: 'missing', name: 'students', req: lastPost(ctx, 'map/worktreeChanges', 'students').req });
-    assert.match(text(ctx.panel), /Job 1students is changing this part\.$/);
+    assert.match(text(ctx.panel), /Something changes here\. Yamori cannot say what yet\.This happens in Job 1\./);
   } finally { ctx.done(); }
 });
 

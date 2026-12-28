@@ -822,13 +822,16 @@ handle = async (req, res) => {
     if (req.headers['x-yamori'] !== token) return res.writeHead(403).end();
     let body = '';
     for await (const chunk of req) body += chunk;
+    // Received: said at once. The answer comes over /events, however long it takes. A browser keeps few
+    // connections to one host, and a click would wait for a free one behind work that takes minutes.
+    res.writeHead(204).end();
     try {
       const value = JSON.parse(body);
       await screen.message(entry, value.message ?? value);
     } catch (error) {
       console.error(error?.message || error);
     }
-    return res.writeHead(204).end();
+    return;
   }
   if (url.pathname === '/events') {
     if (url.searchParams.get('t') !== token) return res.writeHead(403).end();

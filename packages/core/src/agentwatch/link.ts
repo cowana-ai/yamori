@@ -14,15 +14,17 @@ import type { Concern } from '../problems/settle.ts';
 import { settleWith, settleWithModel } from '../problems/settle.ts';
 import { AgentRules } from '../rules/files.ts';
 import { rulesRequest } from '../rules/requests.ts';
+import { turn } from '../stages/turns.ts';
 import { Timeline, timelineRequest } from '../timeline/index.ts';
 import type { TimelinePost } from '../timeline/requests.ts';
 import { createOrca, type Orca } from './orca.ts';
-import { commitSession, hasSessions, pastSession } from './past.ts';
+import { commitSession, hasSessions, pastSession, problemsKnown } from './past.ts';
 import { hasCursorLogs } from './paths.ts';
 import { type Accepted, agentScreen } from './screen.ts';
 import type { AgentWatch, AgentWatchEvent } from './service.ts';
 import { sessionsAt, syncStepTouches } from './step-touches.ts';
 import { MARK_END, MARK_START } from './text-index.ts';
+import type { AgentEvent } from './types.ts';
 import { worktreeView } from './worktree-view.ts';
 
 // The stages controller's agent side (stages/controller.ts): where the answers go.
@@ -139,6 +141,10 @@ const CHANGES_FILES = ['agentView/historyAccept', 'agentView/reject', 'agentView
 // The panel is posted at most 4 times a second.
 const POST_MS = 250;
 const ALL = 1_000_000;
+// Events read in one go for a list nobody waits for.
+const PAGE = 1000;
+// How long a count of a session's problems stands in that list.
+const COUNTED_MS = 60_000;
 // One line: a newline would send the first part on its own.
 const flat = (text: string) =>
   String(text)
@@ -153,6 +159,16 @@ export function agentLink(host: LinkHost) {
   const trusted = () => host.trusted?.() !== false;
   const report = (error: any) => host.log?.(`Yamori agent logs: ${error?.message ?? error}`);
   const events = (id: string) => watch?.events(id, { limit: ALL }) ?? [];
+  // A long session's events a page at a time: what comes in meanwhile is answered.
+  const eventsInTurns = async (id: string) => {
+    const all: AgentEvent[] = [];
+    for (;;) {
+      const page = watch?.events(id, { from: all.length, limit: PAGE }) ?? [];
+      all.push(...page);
+      await turn();
+      if (page.length < PAGE) return all;
+    }
+  };
   const model = (entry: any) =>
     map?.askModel ? { model: (prompt: string, schema: object) => map.askModel!(entry, prompt, schema) } : {};
   let kept: Accepted = { sessions: {}, sentences: [] };
@@ -367,10 +383,15 @@ export function agentLink(host: LinkHost) {
       if (!db || !part || !hasSessions(db)) return reply('pastSessions', { ...place, sessions: [] });
       const stepMap = map?.stepMap?.(entry);
       if (stepMap) syncStepTouches(db, stepMap, Number(map?.mapRev?.(entry)) || 0);
-      const sessions = sessionsAt(db, place, { limit: 20 }).flatMap((touch) => {
-        const one = pastSession(db, touch.sessionId, { events: events(touch.sessionId) });
-        return one ? [{ ...one, edits: touch.edits, reads: touch.reads, ts: touch.lastTs || one.ts }] : [];
-      });
+      const sessions = [];
+      for (const touch of sessionsAt(db, place, { limit: 20 })) {
+        await turn();
+        const id = touch.sessionId;
+        // A session still going grows all the time: this list only counts its problems, now and then.
+        const read = problemsKnown(db, id, COUNTED_MS) ? [] : await eventsInTurns(id);
+        const one = pastSession(db, id, { events: () => read, within: COUNTED_MS });
+        if (one) sessions.push({ ...one, edits: touch.edits, reads: touch.reads, ts: touch.lastTs || one.ts });
+      }
       return reply('pastSessions', { ...place, sessions });
     }
     if (type === 'map/commitSession') {
@@ -394,7 +415,7 @@ export function agentLink(host: LinkHost) {
     } catch (error) {
       report(error);
     }
-    const one = pastSession(db, sessionId, { events: events(sessionId) });
+    const one = pastSession(db, sessionId, { events: () => events(sessionId) });
     if (!one) return undefined;
     // A step by its place on the map and what it does (its function when it says nothing).
     const steps = new Map<string, string>();

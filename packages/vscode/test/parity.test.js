@@ -143,6 +143,19 @@ const REQUESTS = [
   { message: { type: 'map/worktreeWords', req: 111, name: 'students' }, answers: ['map/worktreeWords'] },
   { message: { type: 'map/worktreeChanges', req: 112, name: 'nobody' }, answers: ['map/worktreeChanges'] },
   { message: { type: 'map/worktreeAccount', req: 117, name: 'students' }, answers: ['map/worktreeAccount'] },
+  // The story of each part it changes, and the one line of every part.
+  { message: { type: 'map/worktreeStory', req: 217, name: 'students' }, answers: ['map/worktreeStory'] },
+  { message: { type: 'map/worktreeStory', req: 218, name: 'nobody' }, answers: ['map/worktreeStory'] },
+  { message: { type: 'map/partLines', req: 219 }, answers: ['map/partLines'] },
+  // Where the two meet, and with one name only: nothing to ask.
+  { message: { type: 'map/worktreeMeets', req: 118, names: ['cheaper', 'students'] }, answers: ['map/worktreeMeets'] },
+  { message: { type: 'map/worktreeMeets', req: 119, names: ['students'] }, answers: ['map/worktreeMeets'] },
+  // The agents it could be sent to and a message to one of them: Orca is not here, so nobody is there and
+  // nothing is sent. The same for a feature that is not there.
+  { message: { type: 'map/worktreeAgents', req: 120, names: ['students'] }, answers: ['map/worktreeAgents'] },
+  { message: { type: 'map/worktreeSend', req: 121, names: ['students'], note: 'Run the tests.', agent: 'a1' }, answers: ['map/worktreeSend'] },
+  { message: { type: 'map/worktreeSend', req: 123, names: ['students'], note: 'Yes.', agent: 'a1', reply: 'm1' }, answers: ['map/worktreeSend'] },
+  { message: { type: 'map/worktreeSend', req: 122, names: ['nobody'], note: 'Run the tests.', agent: 'a1' }, answers: ['map/worktreeSend'] },
   // Its thread of messages, and all of them in one.
   { message: { type: 'map/worktreeThread', req: 115, name: 'students' }, answers: ['map/worktreeThread'] },
   { message: { type: 'map/worktreeThread', req: 116, name: '*' }, answers: ['map/worktreeThread'] },
@@ -272,6 +285,8 @@ test('VS Code and the browser map answer the same requests with the same message
   const { worktrees, overlaps } = replies.vscode.flatMap((reply) => reply.posted).findLast((posted) => posted.type === 'map/worktrees');
   assert.deepEqual(worktrees.map((item) => item.name), ['cheaper', 'students']);
   assert.deepEqual(overlaps.map((one) => one.file), ['agent/planner.py']);
+  const sending = replies.vscode.flatMap((reply) => reply.posted).filter((posted) => ['map/worktreeAgents', 'map/worktreeSend'].includes(posted.type));
+  assert.deepEqual(sending.map((posted) => [posted.req, posted.status]), [[120, 'none'], [121, 'gone'], [123, 'gone'], [122, 'missing']], 'nobody is written to');
   const without = (list, only) => list.map(([request, posted]) => [request, posted.filter((type) => !only.has(type))]);
   assert.deepEqual(without(types('vscode'), ONLY_VSCODE), without(types('browser'), ONLY_BROWSER), 'the same kinds of messages');
   // Each kind's last message, the same once paths and times are out.

@@ -160,3 +160,41 @@ test('a run after an edit reuses each unchanged file and gives exactly what a fr
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test('a rule knows the value behind a name in capitals when its own file says it once, plainly', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yamori-known-')));
+  try {
+    fs.writeFileSync(
+      path.join(root, 'cut.js'),
+      `const MAX_TEXT = 4000;
+const LIMITS = { depth: 4 };
+let MAX_TWICE = 3;
+const MAX_COUNTED = compute();
+export function cut(text, level, tries, score) {
+  if (level > LIMITS.depth) return 'deep';
+  if (tries > MAX_TWICE) return 'tired';
+  if (score > MAX_COUNTED) return 'high';
+  return 'fine';
+}
+export function size(text) {
+  return text.length > MAX_TEXT ? 'long' : 'short';
+}
+MAX_TWICE = 5;
+`,
+    );
+    const graph = await project.scanFolder(root, undefined, indexer);
+    const wiring = await computeWiring({
+      root,
+      graph,
+      parts: [{ id: 'app', folder: '(root)', files: Object.keys(graph.files) }],
+      indexer,
+      listFiles: () => listProjectFiles(root, { skip: ['.git'] }),
+    });
+    const known = (symbol: string) => (fn(wiring, symbol)?.rules || []).map((rule: any) => rule.known);
+    assert.deepEqual(known('size'), [[{ name: 'MAX_TEXT', value: '4000' }]]);
+    // One given another value later, and one worked out while it runs, are left out.
+    assert.deepEqual(known('cut'), [[{ name: 'LIMITS.depth', value: '4' }]]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

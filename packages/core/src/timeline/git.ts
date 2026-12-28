@@ -33,10 +33,18 @@ export function git(cwd: string, args: string[], input?: string): Promise<string
 }
 
 /** `git cat-file --batch`: each object's bytes as text (undefined: missing), in order. */
-export function catFile(cwd: string, specs: string[]): Promise<(string | undefined)[]> {
+export function catFile(
+  cwd: string,
+  specs: string[],
+  also: Record<string, string> = {},
+): Promise<(string | undefined)[]> {
   if (!specs.length) return Promise.resolve([]);
   return new Promise((resolve, reject) => {
-    const child = spawn('git', [...BASE, 'cat-file', '--batch'], { cwd, env: env(), windowsHide: true });
+    const child = spawn('git', [...BASE, 'cat-file', '--batch'], {
+      cwd,
+      env: { ...env(), ...also },
+      windowsHide: true,
+    });
     const chunks: Buffer[] = [];
     child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
     child.on('error', reject);

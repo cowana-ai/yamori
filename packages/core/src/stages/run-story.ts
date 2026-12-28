@@ -11,6 +11,7 @@ import path from 'node:path';
 import { repoId } from '../history/capture.ts';
 import { homeDir } from '../paths.ts';
 import type { AiRun, RunStop } from './ai-run.ts';
+import { FRIENDLY } from './friendly.ts';
 
 export type RunSentence = { text: string; steps: number[] };
 // The call, as the line of the run that is it says it.
@@ -59,7 +60,7 @@ export function runStoryTask(run: AiRun, call: RunCall): { prompt: string; schem
       stop.ai && stop.role !== 'call' ? 'asks an AI model too' : '',
     ].filter(Boolean);
     if (stop.role === 'call') {
-      const model = call.models.length ? call.models.map(short).join(' or ') : 'a model chosen at run time';
+      const model = call.models.length ? call.models.map(short).join(' or ') : 'an AI model (which one depends on the setup)';
       facts.push(`asks ${model} for ${call.output === 'image' ? 'a picture' : call.json ? 'JSON' : 'text'}`);
       if (call.told.length) facts.push(`its instructions: ${call.told.map(short).join(', ')}`);
       if (call.pasted.length) facts.push(`files pasted into its message: ${call.pasted.map(short).join(', ')}`);
@@ -69,12 +70,14 @@ export function runStoryTask(run: AiRun, call: RunCall): { prompt: string; schem
   const also = run.also?.length ? `\nIt is also started by ${run.also.map(one => `the ${one.kind} "${one.name}"`).join(', ')}.` : '';
   const prompt = `You read how one AI call runs in a program, found in its code: its steps in the order they run, numbered. Each line says how the step relates to the call, where it is in the program (part › stage), and what it does.
 
-Tell a person who does not read code how this AI call runs, from what starts it to what happens after it, in 3 to 5 short sentences, in plain words:
+Tell a person who does not read code how this AI call runs, from what starts it to what happens after it, in 3 to 5 short sentences:
 - what starts it, and the steps that lead to it;
 - what is prepared for it, and what it is given;
 - what the AI is asked to do, and what it answers with;
 - what runs alongside or after it, and what becomes of its answer.
-Say what things are; never write function, variable or file names. Each sentence lists the step numbers it comes from.
+${FRIENDLY}
+
+Never write function, variable or file names. Each sentence lists the step numbers it comes from.
 
 Reply with JSON only: {"story": [{"text": "...", "steps": [1, 2]}]}
 ${also}

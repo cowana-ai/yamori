@@ -3,7 +3,7 @@
 // for each arrow at most 6 log lines and the real `git diff A..B`, cut at 40 lines (the
 // rest opens as the full diff). Built from evidence.ts; code decides every word here.
 import { runPassed } from '../agentwatch/detect/view.ts';
-import { parseTestOutput } from '../agentwatch/parsers/commands.ts';
+import { countsOf } from '../agentwatch/parsers/commands.ts';
 import type { AgentEvent, Sentence } from '../agentwatch/types.ts';
 import type { Snapshot } from './capture.ts';
 import {
@@ -98,11 +98,9 @@ const oneLine = (text: string | undefined, max = 240) => {
 const list = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : (names[0] ?? '');
 const isTest = (event: AgentEvent) =>
-  event.kind === 'run' &&
-  event.exit !== undefined &&
-  (!!event.isTest || parseTestOutput(event.outputTail ?? '').passed !== undefined);
+  event.kind === 'run' && event.exit !== undefined && (!!event.isTest || countsOf(event).passed !== undefined);
 const outcome = (run: AgentEvent) => {
-  const counts = parseTestOutput(run.outputTail ?? '');
+  const counts = countsOf(run);
   const passed = runPassed(run);
   if (passed) return counts.passed ? `${counts.passed} passed` : 'passed';
   return counts.failed ? `${counts.failed} failed` : `failed (exit ${run.exit})`;
